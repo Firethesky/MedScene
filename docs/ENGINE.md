@@ -170,6 +170,9 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 # M2：锚点坐标/视线遮挡/碰撞完整性
 "$GODOT" --headless --path . --script res://dev/tools/verify_m2.gd
+
+# M4：相机位置锁定/限位裁剪/平滑无回弹/鼠标模式状态机
+"$GODOT" --headless --path . --script res://dev/tools/verify_m4.gd
 ```
 
 两者均以退出码表示结果（0 通过 / 1 失败），失败项以 `✗` 开头。
@@ -211,6 +214,13 @@ M3 用同一开关截 4 个视角 + 1 张关后处理的 A/B 对比：
 ```bash
 "E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
   --path . res://dev/dev_m3.tscn -- --shot
+```
+
+M4 截 6 个视角（含俯仰 ±60° 两个极限）：
+
+```bash
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m4.tscn -- --shot
 ```
 
 **截图前必须等若干帧**（`WARMUP_FRAMES = 8`）：第一帧的光照与 TAA 尚未收敛，

@@ -89,6 +89,7 @@ func _initialize() -> void:
 	_build_cabinet(main)
 	_build_equipment(main)
 	_build_anchors(main)
+	_build_camera_rig(main)
 	_build_lighting(main)
 
 	_assign_owner(main, main)
@@ -354,6 +355,22 @@ func _build_anchors(root: Node3D) -> void:
 		anchors.add_child(m)
 
 
+# ------------------------------------------------------------------ 相机装配
+
+func _build_camera_rig(root: Node3D) -> void:
+	# 相机以子场景形式实例化，位置对齐 CameraAnchor。
+	# 用子场景而不是在 main.tscn 里直接搭节点：M4 的旋转逻辑属于相机自己，
+	# 场景化之后 M5/M10 拿到的永远是最新版本，不会出现「main 里存了一份旧拷贝」。
+	var packed: PackedScene = load("res://scenes/camera_rig.tscn")
+	if packed == null:
+		push_error("[build] 无法加载 camera_rig.tscn")
+		return
+	var rig: Node3D = packed.instantiate() as Node3D
+	rig.name = "CameraRig"
+	rig.position = Vector3(0, EYE_HEIGHT, SEAT_Z)
+	root.add_child(rig)
+
+
 # ---------------------------------------------------------------------- 光照
 
 func _build_lighting(root: Node3D) -> void:
@@ -550,7 +567,11 @@ func _mat(key: String, color: Color, roughness: float = 0.9,
 func _assign_owner(root: Node, node: Node) -> void:
 	for child in node.get_children():
 		child.owner = root
-		_assign_owner(root, child)
+		# 子场景实例只标记实例根，不递归进去。
+		# 否则保存时会把 camera_rig.tscn 的内容「拍平」进 main.tscn，
+		# 之后改子场景对 main 不再生效。
+		if child.scene_file_path == "":
+			_assign_owner(root, child)
 
 
 func _save(root: Node3D) -> void:

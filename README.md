@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M3 光照与视觉基调 —— 已完成**；M1、M2 已完成 |
+| 当前阶段 | **M4 第一人称视角与输入层 —— 已完成**；M1–M3 已完成 |
 
 ---
 
@@ -156,3 +156,32 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `resources/camera/camera_attributes.tres` | 相机后处理（远景 DOF），M4 直接引用 |
 | `dev/dev_m3.tscn` / `.gd` | 光照验收场景：4 视角 + G/D/S 三项后处理 A/B + `--bench` 成本拆解 |
 | `dev/tools/build_scene.gd` | 由 `build_m2_graybox.gd` 更名，现在同时负责几何、材质与光照 |
+
+---
+
+## M4 验收结果（第一人称视角与输入层）
+
+| 验收项 | 结果 |
+|---|---|
+| 相机无法位移 | ✅ 连续 40 次极限转视角后位移 **0.000000 m**；初始位置与 `CameraAnchor` 一致 |
+| 俯仰限位 ±60° | ✅ 灌入 10 万像素增量，裁剪到 +60.0° / −60.0° |
+| 偏航限位 ±180° | ✅ 裁剪到 +180.0° / −180.0°，可完整转身对正药柜 |
+| 无抖动、无回弹 | ✅ 指数平滑（`1-e^(-12·dt)`），逐帧采样无反向、无越限 |
+| 右键环顾 / 松开恢复 | ✅ 模式 光标(0) ↔ 环顾(1)，切换前后视角差 **0.0000°** |
+| UI 锁优先于环顾 | ✅ 面板打开时按右键仍保持光标模式 |
+| ESC 应急复位 | ✅ 清空 UI 锁并强制回到光标模式（**不退出程序**） |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m4.gd`
+>
+> **偏航限位已由 ±120° 改为 ±180°**（M2 实测：药柜三格需 145°/180°/145°，
+> ±120° 下正后方格位不可见，M10「转身取药」做不出来）。详见 `docs/SPACE.md` §6。
+
+**M4 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/camera/camera_rig.gd` | Yaw→Pitch→Camera 两层节点，偏航 ±180° / 俯仰 ±60°，指数平滑 |
+| `scenes/camera_rig.tscn` | 相机子场景，已由 `main.tscn` 实例化（位置对齐 `CameraAnchor`） |
+| `scripts/autoload/input_router.gd` | 鼠标模式状态机 + UI 锁计数；M5 的 F 键分发将接在这里 |
+| `dev/dev_m4.tscn` / `.gd` | 6 个预设视角（含两个俯仰极限），用真实 CameraRig |
+| `dev/tools/verify_m4.gd` | 位置锁定 / 限位裁剪 / 平滑无回弹 / 模式切换无跳变 的确定性断言 |

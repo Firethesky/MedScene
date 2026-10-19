@@ -51,6 +51,8 @@ var _bench_min := 99999.0
 func _ready() -> void:
 	_make_shot_dir()
 	_add_patient()
+	# 同上：抢回验收场景自己的相机
+	_cam.current = true
 	_apply_preset(0)
 
 	var args := OS.get_cmdline_user_args()

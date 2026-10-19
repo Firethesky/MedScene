@@ -50,6 +50,9 @@ var _bench_min := 99999.0
 func _ready() -> void:
 	_make_shot_dir()
 	_add_scale_references()
+	# main.tscn 里的 CameraRig 会把自己的相机设为 current，
+	# 验收场景要抢回来，否则预设视角全部失效。
+	_cam.current = true
 	_apply_preset(0)
 
 	var args := OS.get_cmdline_user_args()

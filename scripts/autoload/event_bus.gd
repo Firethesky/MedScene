@@ -29,6 +29,11 @@ signal prompt_hide()
 ## 屏幕中上方的短提示（M5/M6 接入）
 signal toast(text: String)
 
+## 鼠标模式变化（M4 接入）。mode 取 InputRouter.Mode 枚举值：
+## 0 = 光标可见（默认），1 = 环顾中（光标锁定）。
+## M6 的面板打开/关闭、M5 的提示显隐都订阅这一个信号，避免各自判断 Input.mouse_mode。
+signal mouse_mode_changed(mode: int)
+
 ## 处方数据变更（M7/M8 接入）
 signal prescription_updated(prescription)
 

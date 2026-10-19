@@ -1,0 +1,78 @@
+extends Node
+## 输入路由（Autoload: InputRouter）
+##
+## M4 引入，M5 会在这里补 F 键分发。当前职责只有两件：
+##   1. 鼠标模式状态机 —— 默认光标可见；按住右键进入环顾；松开即恢复（决策 A）。
+##   2. UI 锁 —— M6 的面板打开时请求锁，环顾被禁用、光标保持可见。
+##
+## 为什么单独做一个单例，而不是让 CameraRig 自己判断：
+## 「面板打开要释放光标」「F 键要按步骤分发」都不是相机该管的事。
+## 把输入状态收在一处，相机只消费一个布尔量（能不能转），
+## 后面 M5/M6 接进来时不用回头改相机。
+
+enum Mode {
+	CURSOR,  ## 光标可见，不环顾
+	LOOK,    ## 光标锁定，环顾中
+}
+
+## 当前鼠标模式
+var mode: Mode = Mode.CURSOR
+
+## UI 锁计数。用计数而不是布尔：面板可能嵌套打开，
+## 布尔量会让「关掉内层」把外层的锁一起解了。
+var _ui_locks: int = 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_apply(Mode.CURSOR)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
+			# ESC = 应急复位：清空 UI 锁并强制回到光标模式。
+			# 刻意不退出程序 —— 演示现场误按 ESC 直接退出是灾难性失败，
+			# 退出交给窗口关闭或 Alt+F4。
+			_ui_locks = 0
+			_apply(Mode.CURSOR)
+			return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				_apply(Mode.LOOK)
+			else:
+				_apply(Mode.CURSOR)
+
+
+## 是否处于环顾状态。CameraRig 每帧问一次。
+func is_looking() -> bool:
+	return mode == Mode.LOOK
+
+
+func is_ui_locked() -> bool:
+	return _ui_locks > 0
+
+
+## M6 的面板打开时调用；必须与 pop_ui_lock() 成对出现。
+func push_ui_lock() -> void:
+	_ui_locks += 1
+	_apply(Mode.CURSOR)
+
+
+func pop_ui_lock() -> void:
+	_ui_locks = maxi(_ui_locks - 1, 0)
+
+
+func _apply(new_mode: Mode) -> void:
+	# UI 锁优先级高于环顾请求：面板开着就不该锁光标
+	if new_mode == Mode.LOOK and _ui_locks > 0:
+		new_mode = Mode.CURSOR
+
+	mode = new_mode
+	Input.mouse_mode = (Input.MOUSE_MODE_CAPTURED if mode == Mode.LOOK
+		else Input.MOUSE_MODE_VISIBLE)
+	EventBus.mouse_mode_changed.emit(mode)
