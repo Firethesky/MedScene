@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M4 第一人称视角与输入层 —— 已完成**；M1–M3 已完成 |
+| 当前阶段 | **M5 通用交互框架 —— 已完成**；M1–M4 已完成 |
 
 ---
 
@@ -22,10 +22,10 @@ MedScene/
 ├── scenes/                    正式场景，入口 main.tscn
 │   └── main.tscn
 ├── scripts/
-│   ├── autoload/              EventBus（信号总线）、Director（流程导演）
-│   ├── interaction/           M5 交互框架
+│   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）
+│   ├── interaction/           M5 交互框架（Interactable / Interactor）
 │   └── camera/                M4 视角与输入
-├── ui/                        M6 UI 场景与 Theme 资源
+├── ui/                        M5 交互 HUD（占位）+ M6 UI 场景与 Theme 资源
 ├── assets/
 │   ├── models/                3D 资产（CC0 优先，见 assets/ASSETS.md）
 │   ├── textures/
@@ -75,6 +75,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --headless --path . --import      # 首次 clone 后必跑
 "$GODOT" --path . res://dev/dev_m1.tscn    # M1 自检（版本/分辨率/FPS/Autoload）
 "$GODOT" --path . res://dev/dev_m2.tscn    # M2 灰盒自检（1–6 切视角，P 截图）
+"$GODOT" --path . res://dev/dev_m5.tscn    # M5 交互自检（1–5 对准物件，F 执行，6 转身）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -185,3 +186,35 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `scripts/autoload/input_router.gd` | 鼠标模式状态机 + UI 锁计数；M5 的 F 键分发将接在这里 |
 | `dev/dev_m4.tscn` / `.gd` | 6 个预设视角（含两个俯仰极限），用真实 CameraRig |
 | `dev/tools/verify_m4.gd` | 位置锁定 / 限位裁剪 / 平滑无回弹 / 模式切换无跳变 的确定性断言 |
+
+---
+
+## M5 验收结果（通用交互框架）
+
+| 验收项 | 结果 |
+|---|---|
+| 对准物件 → 出现提示；移开 → 提示消失 | ✅ 文案「按 F · 取药 A」，转身 180° 后 `prompt_hide` |
+| 按 F → 执行回调、状态切换 | ✅ 回调执行 1 次（0 → 1） |
+| 不在当前步骤的物件按 F 只出 toast | ✅ 仍可对准、`is_available()=false`、状态不变 |
+| 2 m 外的小物件仍能稳定对准 | ✅ 模型 3 cm / 代理 24 cm / 2.55 m，**偏 2° 仍命中** |
+| 超出距离上限无响应 | ✅ 4.55 m > 3.0 m 上限 |
+| 连按 F 不重复触发 | ✅ 同一帧两次按 F 只执行一次 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m5.gd`（16 项断言）
+>
+> 契约与实现细节见 `docs/INTERACTION.md`。三处实施修正已记录：**射线只查第 3 层**（避免台面/玻璃挡住代理体）、
+> **只有执行成功才占用防重入窗口**（否则按错一次会吞掉紧接着的正确操作）、
+> **验收脚本改用鸭子类型**（`--script` 下 autoload 全局标识符不可用，类型注解会级联拉入依赖脚本一起编译）。
+
+**M5 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/interaction/interactable.gd` | 交互契约基类（Area3D）：id / 提示 / 步骤门禁 / 回调 / 自发光脉冲 |
+| `scripts/interaction/interactor.gd` | 中心射线（只查第 3 层）+ 距离上限 + 防重入 + F 分发消费 |
+| `scripts/autoload/input_router.gd` | 新增 F 键分发：UI 锁定时不转发，其余情况发 `interact_requested` |
+| `ui/interaction_prompt.tscn` / `.gd` | 准星 + 操作提示 + toast，只订阅 EventBus（M6 可整体替换视觉） |
+| `scenes/interactor.tscn` | Interactor 子场景，已由 `main.tscn` 实例化 |
+| `dev/dev_m5.tscn` / `.gd` | 5 个测试物件（含 3 cm 小物件与 4.55 m 超距物件） |
+| `dev/tools/verify_m5.gd` | 16 项确定性断言 |
+| `docs/INTERACTION.md` | 交互契约、门禁规则、高亮取舍、验收数据、三个坑 |

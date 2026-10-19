@@ -90,6 +90,7 @@ func _initialize() -> void:
 	_build_equipment(main)
 	_build_anchors(main)
 	_build_camera_rig(main)
+	_build_interaction(main)
 	_build_lighting(main)
 
 	_assign_owner(main, main)
@@ -369,6 +370,30 @@ func _build_camera_rig(root: Node3D) -> void:
 	rig.name = "CameraRig"
 	rig.position = Vector3(0, EYE_HEIGHT, SEAT_Z)
 	root.add_child(rig)
+
+
+# ------------------------------------------------------------------ 交互装配
+
+func _build_interaction(root: Node3D) -> void:
+	# Interactor 挂成 CameraRig 的兄弟节点，而不是它的子节点：
+	# 塞进 instanced 子场景的内部再保存，容易出现「节点归属不明确」的问题；
+	# 而 Interactor 本来就只消费相机的全局变换，挂在哪一层都一样。
+	var it_packed: PackedScene = load("res://scenes/interactor.tscn")
+	if it_packed == null:
+		push_error("[build] 无法加载 interactor.tscn")
+		return
+	var it: Node3D = it_packed.instantiate() as Node3D
+	it.name = "Interactor"
+	root.add_child(it)
+
+	# 交互 HUD（T5.4）。M6 会整体替换视觉，但 EventBus 的信号契约不变。
+	var hud_packed: PackedScene = load("res://ui/interaction_prompt.tscn")
+	if hud_packed == null:
+		push_error("[build] 无法加载 interaction_prompt.tscn")
+		return
+	var hud: CanvasLayer = hud_packed.instantiate() as CanvasLayer
+	hud.name = "InteractionHUD"
+	root.add_child(hud)
 
 
 # ---------------------------------------------------------------------- 光照

@@ -22,6 +22,7 @@ const LOOK_DAMPING := 12.0
 
 func _initialize() -> void:
 	_setup_render_baseline()
+	_setup_physics_layers()
 	_setup_actions()
 	_setup_custom_settings()
 
@@ -68,6 +69,15 @@ func _setup_render_baseline() -> void:
 	# 以缩短导入时间并减少磁盘占用
 	ProjectSettings.set_setting("rendering/textures/vram_compression/import_s3tc_bptc", true)
 	ProjectSettings.set_setting("rendering/textures/vram_compression/import_etc2_astc", false)
+
+
+# ------------------------------------------------------------------ 物理层
+
+## 第 3 层固定给交互代理体（M5）。
+## 命名写进工程设置后，编辑器里勾选时能看到「interactable」而不是空白，
+## 减少「层号记错导致射线打不中」的排查成本。
+func _setup_physics_layers() -> void:
+	ProjectSettings.set_setting("layer_names/3d_physics/layer_3", "interactable")
 
 
 # ------------------------------------------------------------------ 输入映射

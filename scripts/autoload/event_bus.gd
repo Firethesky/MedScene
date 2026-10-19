@@ -34,6 +34,12 @@ signal toast(text: String)
 ## M6 的面板打开/关闭、M5 的提示显隐都订阅这一个信号，避免各自判断 Input.mouse_mode。
 signal mouse_mode_changed(mode: int)
 
+## 玩家请求交互（M5 接入）。由 InputRouter 在 F 键按下时分发，
+## Interactor 订阅后执行当前对准的物件。
+## 为什么走信号而不是让 Interactor 自己读 Input：Interactor 只关心「有人要交互了」，
+## 不关心是哪个键；将来换键或加手柄，只改 InputRouter 一处。
+signal interact_requested()
+
 ## 处方数据变更（M7/M8 接入）
 signal prescription_updated(prescription)
 

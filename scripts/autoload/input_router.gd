@@ -39,6 +39,13 @@ func _input(event: InputEvent) -> void:
 			_apply(Mode.CURSOR)
 			return
 
+	# F 键分发（M5 · T5.5）。面板打开时不转发 —— 面板内用鼠标点击，
+	# 两套输入不混。这里只负责「转发」，具体执行由 Interactor 决定。
+	if event.is_action_pressed("interact"):
+		if _ui_locks == 0:
+			EventBus.interact_requested.emit()
+		return
+
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:

@@ -39,6 +39,9 @@ Godot 4.x 各小版本之间渲染管线仍有行为差异（光照烘焙、后�
 # 运行某个模块的独立验收场景
 "$GODOT" --path . res://dev/dev_m1.tscn
 
+# M5 交互自检：1–5 对准物件、F 执行、6 转身 180°、P 截图
+"$GODOT" --path . res://dev/dev_m5.tscn
+
 # 重新写入工程基线（输入映射 + 渲染/物理/窗口设置，幂等）
 "$GODOT" --headless --path . --script res://dev/tools/setup_project_baseline.gd
 
@@ -134,6 +137,24 @@ DESIGN §3.1 要求「全程加静态类型注解」，靠编译器强制执行�
 若某次确实需要放宽，改 `project.godot` 的这一项为 `0`（Ignore）或 `2`（Warn），
 但请说明理由。
 
+### 5.1 新增 `class_name` 后必须先扫描一次（M5 踩到）
+
+新写的脚本带 `class_name`（如 `Interactable` / `Interactor`）时，
+`.godot/global_script_class_cache.cfg` **不会**自动更新，其他脚本引用它直接报：
+
+```
+Parse Error: Identifier "Interactable" not declared in the current scope
+```
+
+处理：新增带 `class_name` 的脚本后，先跑一次
+
+```bash
+"$GODOT" --headless --path . --import
+```
+
+它会触发一次编辑器扫描并重建类缓存。判断依据是
+`.godot/global_script_class_cache.cfg` 里能搜到类名，而不是「脚本没报错」。
+
 ---
 
 ## 6. Git LFS
@@ -173,9 +194,21 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 # M4：相机位置锁定/限位裁剪/平滑无回弹/鼠标模式状态机
 "$GODOT" --headless --path . --script res://dev/tools/verify_m4.gd
+
+# M5：对准提示/执行/步骤门禁/代理碰撞/距离上限/防重入
+"$GODOT" --headless --path . --script res://dev/tools/verify_m5.gd
 ```
 
 两者均以退出码表示结果（0 通过 / 1 失败），失败项以 `✗` 开头。
+
+> **验收脚本不要写 autoload 全局标识符，也不要写业务类的类型注解。**
+> `--script` 模式的脚本在 autoload 注册之前编译：直接写 `EventBus` 会报
+> `Identifier not found`；写 `var x: Interactor` 更糟 —— 它会把 `interactor.gd`
+> 拉进同一次编译，级联失败后连 `Interactable.new()` 都变成「在 GDScript 上找 new」。
+> 正确写法是 `root.get_node("EventBus")` + `Node` 类型 + `call()`（见 `verify_m4.gd` / `verify_m5.gd`）。
+>
+> 另：headless 下 `SceneTreeTimer` **不跟真实时间走**（实测 0.2 s 的计时器 54 ms 就返回），
+> 需要「等过某个窗口」时不要用 `await create_timer()`，改为在业务侧提供显式复位方法。
 
 ### 7.2 帧率实测
 
@@ -221,6 +254,13 @@ M4 截 6 个视角（含俯仰 ±60° 两个极限）：
 ```bash
 "E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
   --path . res://dev/dev_m4.tscn -- --shot
+```
+
+M5 截 3 张（对准 cube_a 的提示 / 2.55 m 的小物件 / 转身 180° 无提示）：
+
+```bash
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m5.tscn -- --shot
 ```
 
 **截图前必须等若干帧**（`WARMUP_FRAMES = 8`）：第一帧的光照与 TAA 尚未收敛，

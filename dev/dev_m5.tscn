@@ -1,0 +1,33 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://dev/dev_m5.gd" id="1_devm5"]
+[ext_resource type="PackedScene" path="res://scenes/camera_rig.tscn" id="2_rig"]
+[ext_resource type="PackedScene" path="res://scenes/interactor.tscn" id="3_it"]
+[ext_resource type="PackedScene" path="res://ui/interaction_prompt.tscn" id="4_hud"]
+
+[sub_resource type="Environment" id="Environment_m5"]
+background_mode = 1
+background_color = Color(0.045, 0.055, 0.07, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.55, 0.62, 0.72, 1)
+ambient_light_energy = 0.6
+tonemap_mode = 3
+
+[node name="DevM5" type="Node3D"]
+script = ExtResource("1_devm5")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_m5")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_energy = 1.1
+shadow_enabled = true
+
+[node name="CameraRig" parent="." instance=ExtResource("2_rig")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0.25)
+
+[node name="Interactor" parent="." instance=ExtResource("3_it")]
+
+[node name="InteractionHUD" parent="." instance=ExtResource("4_hud")]
+
+[node name="TestObjects" type="Node3D" parent="."]
