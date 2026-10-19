@@ -101,7 +101,7 @@ DESIGN 原文写的是「LightmapGI 烘焙 + 1–2 盏实时阴影光源」。M3
 |---|---|---|
 | `background_mode` | BG_COLOR `#080A0E` | 室内无天空，纯色避免环境色污染材质判断 |
 | `ambient_light_source` | COLOR (0.46, 0.52, 0.60) | 给背光面兜底，是「无死黑」的主要保障 |
-| `ambient_light_energy` | 0.22 | 再高就洗掉明暗层次 |
+| `ambient_light_energy` | 0.30 | 0.22 时左后墙角偏暗；0.30 是「无死黑」与「明暗层次」的平衡点 |
 | `tonemap_mode` | ACES | 高光滚降比 Filmic 更干净 |
 | `tonemap_exposure` | 1.0 | |
 | `glow_enabled` | true | |

@@ -383,7 +383,7 @@ func _build_environment(parent: Node3D) -> void:
 	# 环境光给背光面兜底，避免死角纯黑（M3 验收第 1 条）
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.46, 0.52, 0.60)
-	env.ambient_light_energy = 0.22
+	env.ambient_light_energy = 0.30
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
