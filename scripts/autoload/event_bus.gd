@@ -1,0 +1,47 @@
+extends Node
+## 全局信号总线（Autoload: EventBus）
+##
+## 模块之间唯一的通信方式。除 EventBus 与 Director 外，任何节点都不得直接持有
+## 其他模块节点的引用 —— 12 个模块互相直连是单人项目最常见的失控点。
+##
+## M1 阶段：仅建立空壳并声明信号。信号的具体发射方由以下模块接入：
+##   - step_changed / step_blocked .... M8 流程导演
+##   - prompt_show / prompt_hide ...... M5 交互框架
+##   - toast ......................... M5 交互框架 + M6 UI
+##   - prescription_updated .......... M7/M8 数据
+##   - checklist_toggled ............. M6 UI / M10 业务动作
+##   - screen_content_changed ........ M6 UI（显示器 SubViewport）
+
+## 流程步骤发生迁移时发射（M8 接入）
+## step: Director.Step 枚举值
+## payload: Dictionary，步骤相关的附加数据，无数据时传 {}
+signal step_changed(step: int, payload: Dictionary)
+
+## 玩家对非当前步骤的物件按下 F（门禁式反馈，M5 接入）
+## reason: 展示给玩家的提示文案
+signal step_blocked(reason: String)
+
+## 视野对准可交互物 / 移开可交互物（M5 接入）
+## text: 提示文案，形如「按 F · 叫号」
+signal prompt_show(text: String)
+signal prompt_hide()
+
+## 屏幕中上方的短提示（M5/M6 接入）
+signal toast(text: String)
+
+## 处方数据变更（M7/M8 接入）
+signal prescription_updated(prescription)
+
+## 处方清单某一项勾选状态变化（M6/M10 接入）
+## index: 清单序号；checked: 是否勾上
+signal checklist_toggled(index: int, checked: bool)
+
+## 显示器屏幕内容需要刷新（M6 接入）
+## content_id: 由 M6 定义的内容标识
+signal screen_content_changed(content_id: StringName)
+
+
+func _ready() -> void:
+	# Autoload 节点不应被子节点树的变化影响，保持在根节点下即可。
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	print("[EventBus] ready")
