@@ -203,6 +203,9 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 # M6：主题/HUD 骨架/清单渲染与动画/面板 UI 锁/文案红线/显示器三态
 "$GODOT" --headless --path . --script res://dev/tools/verify_m6.gd
+
+# M7：药品资源/格位对应/处方/文案红线/改数据即改文案
+"$GODOT" --headless --path . --script res://dev/tools/verify_m7.gd
 ```
 
 两者均以退出码表示结果（0 通过 / 1 失败），失败项以 `✗` 开头。

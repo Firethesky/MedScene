@@ -66,6 +66,17 @@ func set_prescription(patient: String, items: Array[Dictionary]) -> void:
 	EventBus.prescription_updated.emit({"patient": patient, "items": items})
 
 
+## 数据驱动入口（M7）：直接从 Prescription Resource 渲染。
+## 改 .tres 里的药名，界面随之变化、不需要碰代码 —— 这是 M7 验收的核心。
+## 与上面的 set_prescription 并存：前者给 M10 的临时场景用，后者是正式路径。
+func set_prescription_resource(rx: Prescription) -> void:
+	if rx == null:
+		EventBus.toast.emit("处方数据为空")
+		return
+	_checklist.set_prescription(rx.patient_id, rx.to_items())
+	EventBus.prescription_updated.emit(rx)
+
+
 func get_checklist() -> ChecklistPanel:
 	return _checklist
 

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="Drug" format=3]
+
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_tjoin"]
+
+[resource]
+resource_name = "布洛芬缓释胶囊"
+script = ExtResource("1_tjoin")
+name = "布洛芬缓释胶囊"
+spec = "0.3g × 20 粒"
+cabinet_slot = 2

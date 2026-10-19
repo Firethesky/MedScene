@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="Drug" format=3]
+
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_w3x3b"]
+
+[resource]
+resource_name = "奥美拉唑肠溶胶囊"
+script = ExtResource("1_w3x3b")
+name = "奥美拉唑肠溶胶囊"
+spec = "20mg × 14 粒"
+cabinet_slot = 3

@@ -18,14 +18,8 @@ extends Node3D
 ## 命令行：
 ##   --shot  自动跑一遍并截 5 张图
 
-const MOCK_PATIENT := "患者 P-20261020-01"
-## 必须写成 Array[Dictionary]：Hud.set_prescription 的参数是类型化数组，
-## 传字面量 Array 会在运行时被拒（"does not have the same element type"）。
-const MOCK_ITEMS: Array[Dictionary] = [
-	{"name": "阿莫西林胶囊", "spec": "0.25g × 24 粒"},
-	{"name": "布洛芬缓释胶囊", "spec": "0.3g × 20 粒"},
-	{"name": "奥美拉唑肠溶胶囊", "spec": "20mg × 14 粒"},
-]
+## M7 起改用真实数据资源：改 .tres 里的药名，界面随之变化，不需要动这个文件
+const RX_PATH := "res://resources/data/rx_demo.tres"
 
 const SHOT_DIR := "res://dev/shots"
 const WARMUP_FRAMES := 8
@@ -33,10 +27,15 @@ const WARMUP_FRAMES := 8
 @onready var _hud: Hud = $Main/HUD
 @onready var _dbg: Label = _make_debug_hud()
 
+var _rx: Prescription
+
 var _checked := 0
 
 
 func _ready() -> void:
+	_rx = load(RX_PATH) as Prescription
+	if _rx == null:
+		push_error("[M6] 无法加载 %s" % RX_PATH)
 	if "--shot" in OS.get_cmdline_user_args():
 		await _capture_all()
 		get_tree().quit()
@@ -80,7 +79,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 模拟 M10 的「扫描处方」：清单就位 + 显示器刷新 + 步骤推进
 func show_prescription() -> void:
 	_checked = 0
-	_hud.call("set_prescription", MOCK_PATIENT, MOCK_ITEMS)
+	_hud.set_prescription_resource(_rx)
 	EventBus.screen_content_changed.emit(&"prescription")
 	_set_step(Director.Step.SCAN_RX)
 
@@ -107,7 +106,7 @@ func reset_all() -> void:
 	_checked = 0
 	_hud.call("get_checklist").call("close")
 	_hud.call("get_drug_info").call("close")
-	_hud.call("set_prescription", MOCK_PATIENT, MOCK_ITEMS)
+	_hud.set_prescription_resource(_rx)
 	EventBus.screen_content_changed.emit(&"idle")
 	_set_step(Director.Step.IDLE)
 

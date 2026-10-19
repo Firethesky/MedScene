@@ -36,8 +36,12 @@ func _on_content_changed(content_id: StringName) -> void:
 
 
 func _on_prescription(prescription: Variant) -> void:
-	# M6 阶段的数据是 Dictionary（mock）；M7 换成 Resource 时在这里适配一次即可
-	if prescription is Dictionary:
+	# 两条数据通道都接：M7 之后的正式路径是 Prescription Resource，
+	# Dictionary 留给 M10 的临时/调试调用
+	if prescription is Prescription:
+		var rx := prescription as Prescription
+		_data = {"patient": rx.patient_id, "items": rx.to_items()}
+	elif prescription is Dictionary:
 		_data = prescription as Dictionary
 	_show_prescription()
 

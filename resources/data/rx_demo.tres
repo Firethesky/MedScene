@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="Prescription" format=3]
+
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_m8uvc"]
+[ext_resource type="Resource" path="res://resources/data/drug_amoxicillin.tres" id="2_rf6j7"]
+[ext_resource type="Resource" path="res://resources/data/drug_ibuprofen.tres" id="3_uk5rr"]
+[ext_resource type="Resource" path="res://resources/data/drug_omeprazole.tres" id="4_pp2h4"]
+[ext_resource type="Script" path="res://resources/data/prescription.gd" id="5_fqrcy"]
+
+[resource]
+resource_name = "P-20261020-01"
+script = ExtResource("5_fqrcy")
+patient_id = "P-20261020-01"
+drugs = Array[ExtResource("1_m8uvc")]([ExtResource("2_rf6j7"), ExtResource("3_uk5rr"), ExtResource("4_pp2h4")])

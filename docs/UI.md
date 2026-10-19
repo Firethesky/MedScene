@@ -96,7 +96,9 @@ UI 不另立一套颜色，直接沿用 `docs/ART.md` §2 的逻辑：冷灰环�
 items: Array[Dictionary]   # 每项 { "name": String, "spec": String }
 ```
 
-M7 的 `Prescription` Resource 落地后，只需在外层适配成这个结构，面板本身不用改。
+> **M7 已落地**：正式数据源是 `resources/data/rx_demo.tres`（`Prescription` Resource），
+> 经 `Hud.set_prescription_resource(rx)` 进入本面板；`rx.to_items()` 负责转成上面的契约。
+> 面板本身不认识 `Drug` / `Prescription`，所以数据层换实现时不用改 UI。详见 `docs/DATA.md`。
 
 **注意**：必须传 `Array[Dictionary]` 而不是字面量 `Array` —— 参数是类型化数组，
 传错会在运行时被拒（`does not have the same element type`），且报错发生在 `call()` 里，

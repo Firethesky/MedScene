@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M6 UI 与信息展示系统 —— 已完成**；M1–M5 已完成 |
+| 当前阶段 | **M7 数据与内容定义 —— 已完成**；M1–M6 已完成 |
 
 ---
 
@@ -32,7 +32,7 @@ MedScene/
 │   ├── materials/
 │   └── hdr/                   Poly Haven HDRI
 ├── resources/
-│   ├── data/                  M7 药品与处方 .tres
+│   ├── data/                  M7 Drug / Prescription 脚本类与 .tres 实例
 │   └── theme/                 UI Theme
 ├── dev/                       每个模块的独立验收场景 dev_<module>.tscn
 │   └── tools/                 一次性脚本（如工程基线写入）
@@ -253,3 +253,30 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `dev/dev_m6.tscn` / `.gd` | 验收场景：mock 处方 + 5 张截图 |
 | `dev/tools/verify_m6.gd` | 47 项确定性断言 |
 | `docs/UI.md` | 主题映射、HUD 结构、数据契约、显示器方案、验收数据 |
+
+---
+
+## M7 验收结果（数据与内容定义）
+
+| 验收项 | 结果 |
+|---|---|
+| 在检查器里改药名，场景内文案随之变化，无需改代码 | ✅ 复制资源改 `name` 字段后，清单出现新名称、旧名称消失、条目数不变 |
+| 药品数量与药柜精细格位数量一致 | ✅ 3 种药品 ↔ 3 个 `CabinetSlot` 锚点，逐条对应 |
+| 只录入名称与规格 | ✅ 名称/规格无禁用词，且资源里**不存在**适应症类字段 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m7.gd`（31 项断言）
+>
+> 设计说明见 `docs/DATA.md`。两个关键决定：**数据层不设适应症字段**（数据里没有，界面不可能漏）、
+> **`cabinet_slot` 默认取 0 而非 1**（`ResourceSaver` 会省略等于默认值的字段，默认 1 会让槽位 1 静默丢失）。
+
+**M7 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `resources/data/drug.gd` | `Drug`：name / spec / cabinet_slot / model_scene + `to_item()` |
+| `resources/data/prescription.gd` | `Prescription`：patient_id / drugs + `to_items()` / `cabinet_slots()` |
+| `resources/data/drug_*.tres` | 阿莫西林胶囊、布洛芬缓释胶囊、奥美拉唑肠溶胶囊 |
+| `resources/data/rx_demo.tres` | 演示处方 P-20261020-01，引用上述 3 种药品 |
+| `dev/tools/build_data.gd` | 数据生成器（`Array[Drug]` 序列化格式手写易错） |
+| `dev/tools/verify_m7.gd` | 31 项断言 |
+| `docs/DATA.md` | 数据契约、数据流、录入内容、生成器注意事项 |
