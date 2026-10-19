@@ -93,7 +93,11 @@ T5.3 要求「描边或自发光二选一，不叠加」。选自发光的理由
 
 ## 6. 提示 UI 契约
 
-`ui/interaction_prompt.tscn`（CanvasLayer）只订阅 `EventBus`，不持有任何其他节点引用：
+> **M6 已落地**：`ui/interaction_prompt.tscn` 被 `ui/hud.tscn` 取代并删除。
+> 四个信号的语义一字未改，因此 `Interactor` 与 `Interactable` 一行没动 ——
+> 这正是当初把提示 UI 做成「只订阅信号」的收益。当前 HUD 结构见 `docs/UI.md` §3。
+
+`ui/hud.tscn`（CanvasLayer）只订阅 `EventBus`，不持有任何其他节点引用：
 
 | 信号 | 表现 |
 |---|---|
@@ -101,8 +105,8 @@ T5.3 要求「描边或自发光二选一，不叠加」。选自发光的理由
 | `prompt_hide()` | 淡出 |
 | `toast(text)` / `step_blocked(reason)` | 屏幕中上方淡入，停留 1.6 s 后淡出 |
 
-**M6 的替换边界**：M6 重做 HUD 视觉时，只要保持这四个信号的语义，这个场景可以整体替换，M5 的代码一行不用改。准星目前是最简 4 px 方块，属于临时占位（T6.2 会正式做）。
-
+**替换边界已验证**：M6 把整套提示 UI 换成了 `ui/hud.tscn`（含正式准星、步骤条、面板），
+只保持四个信号的语义，M5 的代码一行没改。以后 M11 再改视觉，同样只动 HUD 场景。
 ---
 
 ## 7. 防重入

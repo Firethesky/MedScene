@@ -128,6 +128,12 @@ func _setup_custom_settings() -> void:
 		"hint_string": "1,40,0.5",
 	})
 
+	# UI 主题（M6 · T6.1）。挂成工程默认主题后，所有 Control 自动继承，
+	# 不需要在每个场景里逐个 assign —— 漏一个就会出现「这块 UI 没样式」。
+	ProjectSettings.set_setting("gui/theme/custom", "res://resources/theme/medscene_theme.tres")
+	# MSDF 渲染：字号被缩放时（显示器 SubViewport、DPI 变化）不会糊
+	ProjectSettings.set_setting("gui/theme/default_font_multichannel_signed_distance_field", true)
+
 
 # ---------------------------------------------------------------- helpers
 

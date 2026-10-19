@@ -1,0 +1,57 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/drug_info_panel.gd" id="1_info"]
+
+[node name="DrugInfoPanel" type="PanelContainer"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -230.0
+offset_top = -110.0
+offset_right = 230.0
+offset_bottom = 110.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_info")
+
+[node name="Body" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Body"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Body/Header"]
+layout_mode = 2
+theme_type_variation = &"H2"
+text = "药品信息"
+
+[node name="Spacer" type="Control" parent="Body/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Close" type="Button" parent="Body/Header"]
+layout_mode = 2
+text = "关闭"
+
+[node name="Sep" type="HSeparator" parent="Body"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="Body"]
+layout_mode = 2
+theme_type_variation = &"H1"
+text = "—"
+
+[node name="Spec" type="Label" parent="Body"]
+layout_mode = 2
+theme_type_variation = &"Accent"
+text = "—"
+
+[node name="Hint" type="Label" parent="Body"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "仅显示名称与规格"

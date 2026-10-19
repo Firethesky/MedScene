@@ -1,0 +1,265 @@
+extends SceneTree
+## M6 验收检查：UI 与信息展示系统
+##
+## 验收项（DESIGN M6）：
+##   1. 用 mock 数据能完整演示：清单从 0 勾到 3，勾选有过渡动画
+##   2. 药品信息面板可开可关，只含名称与规格
+##   3. 面板打开时鼠标可点击（UI 锁生效）、关闭后恢复环顾
+##   4. 显示器内容随流程刷新（SubViewport → 3D 面片）
+##
+## ⚠️ 同 verify_m5：不写业务类的类型注解，全部 Node + call()。
+##   --script 模式在 autoload 注册前编译，类型注解会把被引用脚本拉进同一次编译。
+##
+## 用法：
+##   godot --headless --path . --script res://dev/tools/verify_m6.gd
+
+const SCENE_PATH := "res://dev/dev_m6.tscn"
+const THEME_PATH := "res://resources/theme/medscene_theme.tres"
+## 需求 3.4 的红线：这些词一旦出现在界面里，答辩时一定会被追问
+const BANNED_WORDS: Array[String] = ["适应症", "用法用量", "禁忌", "不良反应", "剂量"]
+
+var _fail := 0
+var _scene: Node3D
+var _hud: Node
+var _cl: Node
+var _di: Node
+var _router: Node
+var _bus: Node
+var _director: Node
+var _monitor: Node
+
+var _started := false
+
+
+func _initialize() -> void:
+	var packed: PackedScene = load(SCENE_PATH)
+	if packed == null:
+		push_error("[M6] 无法加载 %s" % SCENE_PATH)
+		_fail += 1
+		quit(1)
+		return
+	_scene = packed.instantiate() as Node3D
+	root.add_child(_scene)
+
+	_hud = _scene.get_node_or_null("Main/HUD")
+	_router = root.get_node_or_null("InputRouter")
+	_bus = root.get_node_or_null("EventBus")
+	_director = root.get_node_or_null("Director")
+	if _hud == null:
+		push_error("[M6] main.tscn 中没有 HUD")
+		_fail += 1
+		return
+	_monitor = _scene.find_child("MonitorDisplay", true, false)
+
+
+func _process(_delta: float) -> bool:
+	if _started:
+		return false
+	_started = true
+	_run()
+	return false
+
+
+func _run() -> void:
+	await physics_frame
+	await process_frame
+	# HUD 的 @onready 在 _ready 里赋值；_initialize 阶段取会拿到 null
+	_cl = _hud.call("get_checklist")
+	_di = _hud.call("get_drug_info")
+	print("=== M6 验收检查 ===")
+	_check_theme()
+	_check_hud_skeleton()
+	_check_checklist_render()
+	_check_checklist_tick()
+	_check_panel_lock()
+	_check_drug_info()
+	_check_text_redline()
+	_check_monitor()
+	print("=== 结论：%s（失败 %d 项）===" % ["通过" if _fail == 0 else "未通过", _fail])
+	quit(0 if _fail == 0 else 1)
+
+
+# ---------------------------------------------------------------------- 主题
+
+func _check_theme() -> void:
+	print("[主题] T6.1")
+	var path: String = String(ProjectSettings.get_setting("gui/theme/custom", ""))
+	_expect(path == THEME_PATH, "工程默认主题指向 medscene_theme.tres", path)
+	var theme: Theme = load(THEME_PATH) as Theme
+	_expect(theme != null, "主题资源可加载")
+	if theme == null:
+		return
+	_expect(theme.default_font != null, "设置了默认字体")
+	_expect(theme.default_font_size == 18, "正文基准字号 18", str(theme.default_font_size))
+	# type_variation 是本项目唯一「一处改全局」的机制，必须真的存在
+	_expect(theme.get_type_variation_base("H2") == &"Label", "存在 H2 字号变体")
+	_expect(theme.get_font_size("font_size", "H2") == 22, "H2 = 22px",
+		str(theme.get_font_size("font_size", "H2")))
+	_expect(theme.get_stylebox("panel", "PanelContainer") is StyleBoxFlat, "面板有卡片样式")
+
+
+# ------------------------------------------------------------------ HUD 骨架
+
+func _check_hud_skeleton() -> void:
+	print("[骨架] T6.2")
+	for p in ["Root/Crosshair", "Root/StepBar", "Root/Prompt", "Root/Toast", "Root/Toolbar/ChecklistBtn"]:
+		_expect(_hud.get_node_or_null(p) != null, "存在 %s" % p)
+	# 步骤条初值应与 Director 当前步骤一致
+	var num: Label = _hud.get_node("Root/StepBar/HBox/Num")
+	var total := 8
+	_expect(num.text == "1 / %d" % total, "步骤条显示 1 / 8", num.text)
+
+
+# ------------------------------------------------------------------ 清单渲染
+
+func _check_checklist_render() -> void:
+	print("[清单] T6.3 渲染")
+	_hud.call("set_prescription", "患者 P-20261020-01", _mock_items())
+	_expect(int(_cl.call("item_count")) == 3, "3 条药品", str(_cl.call("item_count")))
+	_expect(int(_cl.call("checked_count")) == 0, "初始 0 勾选")
+	var items: Node = _cl.get_node("Body/Items")
+	_expect(items.get_child_count() == 3, "渲染出 3 行", str(items.get_child_count()))
+	# 每行必须同时有名称与规格
+	var row: Node = items.get_child(0)
+	_expect(row.get_node_or_null("HBoxContainer") != null or _find_label(row) != null, "行内含标签")
+	var texts := _collect_texts(row)
+	_expect("阿莫西林胶囊" in texts, "行内显示药名")
+	_expect("0.25g × 24 粒" in texts, "行内显示规格")
+
+
+# ------------------------------------------------------------------ 勾选动画
+
+func _check_checklist_tick() -> void:
+	print("[清单] T6.3 勾选与过渡动画")
+	_bus.emit_signal("checklist_toggled", 0, true)
+	_expect(int(_cl.call("checked_count")) == 1, "勾选后计数 1", str(_cl.call("checked_count")))
+
+	var row: Node = _cl.get_node("Body/Items").get_child(0)
+	var tick: Label = row.find_child("Tick", true, false) as Label
+	_expect(tick != null and tick.text == "✓", "勾选标记变为 ✓", tick.text if tick != null else "null")
+	_expect(row.theme_type_variation == &"RowChecked", "行切换为已勾选样式",
+		String(row.theme_type_variation))
+	# 过渡动画：起手 scale 被压到 0.55，由 Tween 拉回 1.0
+	if tick != null:
+		_expect(tick.scale.x < 0.95, "勾选有缩放过渡（起手 scale<1）", "%.2f" % tick.scale.x)
+
+	_bus.emit_signal("checklist_toggled", 1, true)
+	_bus.emit_signal("checklist_toggled", 2, true)
+	_expect(int(_cl.call("checked_count")) == 3, "勾满 3 项", str(_cl.call("checked_count")))
+	_expect(bool(_cl.call("is_complete")), "is_complete() = true")
+
+
+# -------------------------------------------------------------- 面板与鼠标锁
+
+func _check_panel_lock() -> void:
+	print("[联动] T6.6 面板开关与鼠标模式")
+	_expect(not bool(_router.call("is_ui_locked")), "初始无 UI 锁")
+	_cl.call("open")
+	_expect(bool(_cl.get("visible")), "清单面板已打开")
+	_expect(bool(_router.call("is_ui_locked")), "打开时持有 UI 锁（可点击、禁环顾）")
+	_cl.call("close")
+	_expect(not bool(_cl.get("visible")), "清单面板已关闭")
+	_expect(not bool(_router.call("is_ui_locked")), "关闭后释放 UI 锁（恢复环顾）")
+
+
+func _check_drug_info() -> void:
+	print("[面板] T6.4 药品信息")
+	var item: Dictionary = _cl.call("get_item", 0)
+	_di.call("show_item", String(item["name"]), String(item["spec"]))
+	_expect(bool(_di.get("visible")), "药品信息面板已打开")
+	_expect(bool(_router.call("is_ui_locked")), "打开时持有 UI 锁")
+	var texts := _collect_texts(_di)
+	_expect("阿莫西林胶囊" in texts, "显示名称")
+	_expect("0.25g × 24 粒" in texts, "显示规格")
+	_di.call("close")
+	_expect(not bool(_di.get("visible")), "可关闭")
+	_expect(not bool(_router.call("is_ui_locked")), "关闭后释放 UI 锁")
+
+
+# ------------------------------------------------------------------ 文案红线
+
+func _check_text_redline() -> void:
+	print("[文案] 需求 3.4 只显示名称与规格")
+	var texts := _collect_texts(_hud)
+	var bad: Array[String] = []
+	for t in texts:
+		for w in BANNED_WORDS:
+			if t.contains(w):
+				bad.append("%s ← %s" % [t, w])
+	_expect(bad.is_empty(), "无适应症/用法/禁忌类文案", ", ".join(bad) if not bad.is_empty() else "")
+	print("        UI 文本共 %d 条，样例：%s" % [texts.size(), ", ".join(texts.slice(0, 4))])
+
+
+# -------------------------------------------------------------------- 显示器
+
+func _check_monitor() -> void:
+	print("[显示器] T6.5 SubViewport → 3D 面片")
+	_expect(_monitor != null, "主场景存在 MonitorDisplay")
+	if _monitor == null:
+		return
+	_expect(bool(_monitor.call("has_texture")), "屏幕材质已挂视口纹理")
+	var vp: SubViewport = _monitor.get_node_or_null("Viewport") as SubViewport
+	_expect(vp != null, "存在 SubViewport")
+	if vp == null:
+		return
+	_expect(vp.size == Vector2i(640, 360), "视口尺寸 640×360", str(vp.size))
+	_expect(vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "视口持续更新")
+
+	var status: Label = _find_label_named(vp, "Status")
+	var patient: Label = _find_label_named(vp, "Patient")
+	_expect(status != null and patient != null, "屏幕内有状态与患者标签")
+	if status == null or patient == null:
+		return
+
+	_bus.emit_signal("screen_content_changed", &"prescription")
+	_expect(status.text.contains("处方已读取"), "扫单后显示「处方已读取」", status.text)
+	_expect(patient.text == "患者 P-20261020-01", "显示患者编号", patient.text)
+
+	_bus.emit_signal("screen_content_changed", &"checkout")
+	_expect(status.text.contains("已出库"), "出库后显示「已出库」", status.text)
+
+	_bus.emit_signal("screen_content_changed", &"idle")
+	_expect(status.text.contains("按 F 叫号"), "复位回等待患者", status.text)
+
+
+# -------------------------------------------------------------------- helpers
+
+func _mock_items() -> Array[Dictionary]:
+	return [
+		{"name": "阿莫西林胶囊", "spec": "0.25g × 24 粒"},
+		{"name": "布洛芬缓释胶囊", "spec": "0.3g × 20 粒"},
+		{"name": "奥美拉唑肠溶胶囊", "spec": "20mg × 14 粒"},
+	]
+
+
+func _collect_texts(n: Node) -> Array[String]:
+	var out: Array[String] = []
+	if n is Label:
+		out.append((n as Label).text)
+	for c in n.get_children():
+		out.append_array(_collect_texts(c))
+	return out
+
+
+func _find_label(n: Node) -> Label:
+	if n is Label:
+		return n as Label
+	for c in n.get_children():
+		var r := _find_label(c)
+		if r != null:
+			return r
+	return null
+
+
+func _find_label_named(root_node: Node, target: String) -> Label:
+	var n: Node = root_node.find_child(target, true, false)
+	return n as Label
+
+
+func _expect(ok: bool, label: String, detail: String = "") -> void:
+	var suffix := "" if detail == "" else "（%s）" % detail
+	if ok:
+		print("  ✓ %s%s" % [label, suffix])
+	else:
+		_fail += 1
+		print("  ✗ %s%s" % [label, suffix])

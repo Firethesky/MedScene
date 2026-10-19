@@ -37,6 +37,11 @@ window/size/viewport_height=1080
 
 import/blender/enabled=false
 
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+theme/custom="res://resources/theme/medscene_theme.tres"
+
 [input]
 
 interact={

@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M5 通用交互框架 —— 已完成**；M1–M4 已完成 |
+| 当前阶段 | **M6 UI 与信息展示系统 —— 已完成**；M1–M5 已完成 |
 
 ---
 
@@ -25,7 +25,7 @@ MedScene/
 │   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）
 │   ├── interaction/           M5 交互框架（Interactable / Interactor）
 │   └── camera/                M4 视角与输入
-├── ui/                        M5 交互 HUD（占位）+ M6 UI 场景与 Theme 资源
+├── ui/                        M6 HUD、处方清单、药品信息、显示器屏幕
 ├── assets/
 │   ├── models/                3D 资产（CC0 优先，见 assets/ASSETS.md）
 │   ├── textures/
@@ -76,6 +76,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --path . res://dev/dev_m1.tscn    # M1 自检（版本/分辨率/FPS/Autoload）
 "$GODOT" --path . res://dev/dev_m2.tscn    # M2 灰盒自检（1–6 切视角，P 截图）
 "$GODOT" --path . res://dev/dev_m5.tscn    # M5 交互自检（1–5 对准物件，F 执行，6 转身）
+"$GODOT" --path . res://dev/dev_m6.tscn    # M6 UI 自检（1 处方，2 勾选，Tab 清单，I 药品信息）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -218,3 +219,37 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `dev/dev_m5.tscn` / `.gd` | 5 个测试物件（含 3 cm 小物件与 4.55 m 超距物件） |
 | `dev/tools/verify_m5.gd` | 16 项确定性断言 |
 | `docs/INTERACTION.md` | 交互契约、门禁规则、高亮取舍、验收数据、三个坑 |
+
+---
+
+## M6 验收结果（UI 与信息展示系统）
+
+| 验收项 | 结果 |
+|---|---|
+| 用 mock 数据完整演示：清单从 0 勾到 3 | ✅ 3 条真实药名 + 规格 |
+| 勾选有过渡动画 | ✅ scale 0.55 → 1.0（`TRANS_BACK`，0.22 s），行切换为已勾选样式 |
+| 药品信息面板可开可关 | ✅ 名称 + 规格 + 「仅显示名称与规格」 |
+| 面板打开时鼠标可点击、关闭后恢复环顾 | ✅ 打开持 UI 锁、关闭释放，计数归零 |
+| 文案仅含名称与规格 | ✅ 47 项断言含一条文案红线（适应症/用法用量/禁忌/不良反应/剂量） |
+| 显示器内容随流程刷新 | ✅ SubViewport 640×360 → 3D 面片，idle / prescription / checkout 三态 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m6.gd`（47 项断言）
+>
+> 方案与取舍见 `docs/UI.md`。三处实施要点：**显示器材质必须 UNSHADED**（否则被房间灯光压暗成灰板）、
+> **`render_target_update_mode = 4` 才是 `UPDATE_ALWAYS`**（写 3 不报错但不刷新）、
+> **点击清单行不改勾选态**（打勾是 M10 的业务结果，否则门禁形同虚设）。
+
+**M6 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `dev/tools/build_theme.gd` | 主题生成器（色板 / 字号层级 / 面板与按钮样式） |
+| `resources/theme/medscene_theme.tres` | 生成产物，已挂为工程默认主题 |
+| `ui/hud.tscn` / `.gd` | 准星、步骤条、提示、toast、工具栏；取代 M5 的 `interaction_prompt` |
+| `ui/checklist_panel.tscn` / `.gd` | 处方清单：条目渲染、勾选动画、UI 锁 |
+| `ui/drug_info_panel.tscn` / `.gd` | 药品信息（仅名称与规格） |
+| `ui/monitor_screen.tscn` / `.gd` | 显示器 SubViewport 内容，三态切换 |
+| `scenes/monitor_display.tscn` / `.gd` | QuadMesh + SubViewport，UNSHADED 材质 |
+| `dev/dev_m6.tscn` / `.gd` | 验收场景：mock 处方 + 5 张截图 |
+| `dev/tools/verify_m6.gd` | 47 项确定性断言 |
+| `docs/UI.md` | 主题映射、HUD 结构、数据契约、显示器方案、验收数据 |

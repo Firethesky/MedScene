@@ -326,6 +326,19 @@ func _build_equipment(root: Node3D) -> void:
 	_box(eq, "DeliveryZone", Vector3(0.36, 0.006, 0.22),
 		Vector3(0.25, SILL_TOP + 0.003, -1.20), accent, false)
 
+	# --- 显示器内容（M6 · T6.5）---
+	# 面片贴在 MonitorScreen 前 1.5 mm 处：太近会 z-fighting，太远会看出「悬浮」。
+	# 角度与 MonitorScreen 一致（-8°），否则画面会歪。
+	var disp_packed: PackedScene = load("res://scenes/monitor_display.tscn")
+	if disp_packed == null:
+		push_error("[build] 无法加载 monitor_display.tscn")
+		return
+	var disp: Node3D = disp_packed.instantiate() as Node3D
+	disp.name = "MonitorDisplay"
+	disp.position = Vector3(mon_x, DESK_TOP + 0.365, mon_z + 0.0215)
+	disp.rotation_degrees = Vector3(-8, 0, 0)
+	eq.add_child(disp)
+
 
 # ---------------------------------------------------------------------- 锚点
 
@@ -386,13 +399,14 @@ func _build_interaction(root: Node3D) -> void:
 	it.name = "Interactor"
 	root.add_child(it)
 
-	# 交互 HUD（T5.4）。M6 会整体替换视觉，但 EventBus 的信号契约不变。
-	var hud_packed: PackedScene = load("res://ui/interaction_prompt.tscn")
+	# 交互 HUD（M6 起由 ui/hud.tscn 承担：准星 / 提示 / toast / 步骤条 / 面板）。
+	# 场景化之后，M6 改视觉不需要动 main.tscn。
+	var hud_packed: PackedScene = load("res://ui/hud.tscn")
 	if hud_packed == null:
-		push_error("[build] 无法加载 interaction_prompt.tscn")
+		push_error("[build] 无法加载 hud.tscn")
 		return
 	var hud: CanvasLayer = hud_packed.instantiate() as CanvasLayer
-	hud.name = "InteractionHUD"
+	hud.name = "HUD"
 	root.add_child(hud)
 
 

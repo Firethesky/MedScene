@@ -5,7 +5,7 @@
 | 文档版本 | v1.1 |
 | 日期 | 2026-10-19 |
 | 对应需求 | `REQUIREMENTS.md` v1.0 |
-| 状态 | M1–M5 已完成（M5 见 `docs/INTERACTION.md`）；M6/M7/M8 可并行开工 |
+| 状态 | M1–M6 已完成（M5 见 `docs/INTERACTION.md`，M6 见 `docs/UI.md`）；M7/M8 可并行开工 |
 | 工时基线 | 55.5 h 计划 + 4.5 h 缓冲 = 60 h |
 | 目标硬件 | RTX 3050 Ti Laptop（4 GB VRAM），目标 1080p 60 fps |
 
@@ -558,6 +558,7 @@ Godot 4 的 LightmapGI 只作用于静态几何，患者是动态物体，拿不
 | 阶段 1 · M3 | ✅ 完成 | 色板与材质基线、6 盏灯 + 3 个自发光灯具、SSAO/Glow/DOF；全开 246 fps |
 | 阶段 1 · M4 | ✅ 完成 | `CameraRig` 子场景 + `InputRouter` 单例；偏航 ±180° / 俯仰 ±60°；7 项断言全通过 |
 | 阶段 1 · M5 | ✅ 完成 | `Interactable` / `Interactor` / 交互 HUD；射线只查第 3 层；16 项断言全通过 |
+| 阶段 2 · M6 | ✅ 完成 | 主题 + HUD + 清单 / 药品信息面板 + 显示器 SubViewport；47 项断言全通过 |
 
 **偏航限位已定稿为 ±180°**（见 M4 注），M4 据此实现并通过验收。
 
@@ -569,9 +570,10 @@ Godot 4 的 LightmapGI 只作用于静态几何，患者是动态物体，拿不
 
 **下一步**：
 
-1. **M6（7 h）**：HUD 骨架、处方清单、药品信息面板、显示器 SubViewport。
-   用 mock 数据即可开工，不阻塞 M7/M10；替换 `ui/interaction_prompt.tscn` 时保持四个 EventBus 信号语义不变。
-2. **M7（1.5 h）**：`Drug` / `Prescription` Resource + 3 组真实药名与规格。体量小，可与 M6 并行。
-3. **M8（4 h）**：`Director` 迁移表 + 每步钩子 + `reset()` 全状态复位。
-   目前 `Director` 仍是空壳（只有枚举与 `reset()` 桩），M5 的步骤门禁已经依赖 `current_step`，M8 落地后自动生效。
+1. **M7（1.5 h）**：`Drug` / `Prescription` Resource + 3 组真实药名与规格。
+   体量小，`ui/checklist_panel.gd` 的 `{name, spec}` 契约已经就位，只需在外层适配。
+2. **M8（4 h）**：`Director` 迁移表 + 每步钩子 + `reset()` 全状态复位。
+   目前 `Director` 仍是空壳（只有枚举与 `reset()` 桩），M5 的步骤门禁与 M6 的步骤条都读它，
+   M8 落地后两处自动生效；`dev_m6.gd` 里「直接写 `current_step`」的临时实现届时删掉。
+3. **M9（3 h）**：患者静态模型与滑入滑出。只依赖 M2 的锚点与 M8 的步骤信号，可与 M7 并行。
 4. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。

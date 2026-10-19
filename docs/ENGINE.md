@@ -42,6 +42,9 @@ Godot 4.x 各小版本之间渲染管线仍有行为差异（光照烘焙、后�
 # M5 交互自检：1–5 对准物件、F 执行、6 转身 180°、P 截图
 "$GODOT" --path . res://dev/dev_m5.tscn
 
+# M6 UI 自检：1 显示处方、2 勾选、3 出库、4 复位、Tab 清单、I 药品信息
+"$GODOT" --path . res://dev/dev_m6.tscn
+
 # 重新写入工程基线（输入映射 + 渲染/物理/窗口设置，幂等）
 "$GODOT" --headless --path . --script res://dev/tools/setup_project_baseline.gd
 
@@ -197,6 +200,9 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 # M5：对准提示/执行/步骤门禁/代理碰撞/距离上限/防重入
 "$GODOT" --headless --path . --script res://dev/tools/verify_m5.gd
+
+# M6：主题/HUD 骨架/清单渲染与动画/面板 UI 锁/文案红线/显示器三态
+"$GODOT" --headless --path . --script res://dev/tools/verify_m6.gd
 ```
 
 两者均以退出码表示结果（0 通过 / 1 失败），失败项以 `✗` 开头。
@@ -261,6 +267,13 @@ M5 截 3 张（对准 cube_a 的提示 / 2.55 m 的小物件 / 转身 180° 无�
 ```bash
 "E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
   --path . res://dev/dev_m5.tscn -- --shot
+```
+
+M6 截 5 张（idle / 清单打开 / 勾选两项 / 药品信息 / 出库）：
+
+```bash
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m6.tscn -- --shot
 ```
 
 **截图前必须等若干帧**（`WARMUP_FRAMES = 8`）：第一帧的光照与 TAA 尚未收敛，
