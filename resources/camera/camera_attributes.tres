@@ -1,0 +1,15 @@
+[gd_resource type="CameraAttributesPractical" format=3]
+
+; M3 相机后处理初值（T3.5）。
+; 只开远景虚化，不开近景 —— 近景虚化会把工作台与交互物件一起糊掉，
+; 而「对准 + F」需要看清目标。远景虚化用于拉开窗口/背景层次，
+; M11 再用它弱化患者面部（届时把 dof_blur_far_distance 压到 2.4 左右）。
+;
+; 自动曝光保持关闭：演示时镜头会转向不同亮度区域，
+; 自动曝光会让画面在转向过程中持续「呼吸」，比固定曝光更廉价。
+
+[resource]
+dof_blur_far_enabled = true
+dof_blur_far_distance = 3.0
+dof_blur_far_transition = 1.8
+dof_blur_amount = 0.08

@@ -1,0 +1,48 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://dev/dev_m3.gd" id="1_devm3"]
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="2_main"]
+[ext_resource type="CameraAttributesPractical" path="res://resources/camera/camera_attributes.tres" id="3_attrs"]
+
+[sub_resource type="LabelSettings" id="LabelSettings_hud"]
+font_size = 18
+
+[node name="DevM3" type="Node3D"]
+script = ExtResource("1_devm3")
+
+[node name="Main" parent="." instance=ExtResource("2_main")]
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.997564, 0.069756, 0, -0.069756, 0.997564, 0, 1.2, 0.25)
+current = true
+attributes = ExtResource("3_attrs")
+fov = 75.0
+near = 0.05
+far = 100.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Root" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Panel" type="Panel" parent="HUD/Root"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 560.0
+offset_bottom = 210.0
+
+[node name="Label" type="Label" parent="HUD/Root/Panel"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 10.0
+offset_right = 530.0
+offset_bottom = 196.0
+theme_override_colors/font_color = Color(0.88, 0.91, 0.95, 1)
+label_settings = SubResource("LabelSettings_hud")

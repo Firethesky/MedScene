@@ -11,7 +11,7 @@ extends SceneTree
 ## 后续精修直接在场景里做。
 ##
 ## 用法：
-##   godot --headless --path . --script res://dev/tools/build_m2_graybox.gd
+##   godot --headless --path . --script res://dev/tools/build_scene.gd
 
 const OUT_SCENE := "res://scenes/main.tscn"
 
@@ -89,7 +89,7 @@ func _initialize() -> void:
 	_build_cabinet(main)
 	_build_equipment(main)
 	_build_anchors(main)
-	_build_temp_light(main)
+	_build_lighting(main)
 
 	_assign_owner(main, main)
 	_save(main)
@@ -110,17 +110,17 @@ func _build_shell(root: Node3D) -> void:
 	var z_span := ROOM_Z_MAX - ROOM_Z_MIN
 
 	_box(shell, "Floor", Vector3(ROOM_W, 0.1, z_span),
-		Vector3(0, -0.05, z_center), _mat("floor", Color(0.20, 0.21, 0.23)))
+		Vector3(0, -0.05, z_center), _mat("floor", Color(0.30, 0.33, 0.37)))
 	# 天花板不投射阴影。
 	# 方向光从房间外部射入，吊顶一挡，整个房间就落在阴影里 —— 首版灰盒截图全黑
 	# 就是这个原因。灰盒阶段的标准做法：吊顶不投影，方向光穿透后仍能在地面与
 	# 物件上形成投影关系。M3 换烘焙光照后此设置无意义。
 	var ceiling := _box(shell, "Ceiling", Vector3(ROOM_W, 0.1, z_span),
-		Vector3(0, ROOM_H + 0.05, z_center), _mat("wall", Color(0.50, 0.51, 0.53)))
+		Vector3(0, ROOM_H + 0.05, z_center), _mat("wall", Color(0.70, 0.74, 0.78)))
 	var ceiling_mesh: MeshInstance3D = ceiling.get_node("Mesh")
 	ceiling_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var wall_m := _mat("wall", Color(0.50, 0.51, 0.53))
+	var wall_m := _mat("wall", Color(0.70, 0.74, 0.78))
 	_box(shell, "WallLeft", Vector3(0.1, ROOM_H, z_span),
 		Vector3(-ROOM_W * 0.5 - 0.05, ROOM_H * 0.5, z_center), wall_m)
 	_box(shell, "WallRight", Vector3(0.1, ROOM_H, z_span),
@@ -138,7 +138,7 @@ func _build_partition(parent: Node3D) -> void:
 	part.name = "Partition"
 	parent.add_child(part)
 
-	var part_m := _mat("partition", Color(0.62, 0.63, 0.65))
+	var part_m := _mat("partition", Color(0.80, 0.84, 0.88))
 	var side_w := ROOM_W * 0.5 - WIN_HALF_W
 	var side_x := (ROOM_W * 0.5 + WIN_HALF_W) * 0.5
 
@@ -158,13 +158,13 @@ func _build_partition(parent: Node3D) -> void:
 	var glass_h := WIN_TOP - (SILL_TOP + PASS_H)
 	_box(part, "Glass", Vector3(WIN_HALF_W * 2.0, glass_h, 0.02),
 		Vector3(0, SILL_TOP + PASS_H + glass_h * 0.5, PART_Z),
-		_mat("glass", Color(0.72, 0.80, 0.86, 0.18), 0.05, true), false)
+		_mat("glass", Color(0.78, 0.88, 0.95, 0.12), 0.05, true), false)
 
 	# 窗口台面：跨隔断两侧各探出一段，药师侧 0.50 m、患者侧 0.25 m
 	var sill_center_z := (SILL_NEAR_Z + SILL_FAR_Z) * 0.5
 	var sill_d := SILL_NEAR_Z - SILL_FAR_Z
 	_box(part, "WindowSill", Vector3(SILL_W, 0.06, sill_d),
-		Vector3(0, SILL_TOP - 0.03, sill_center_z), _mat("desk", Color(0.38, 0.40, 0.43)))
+		Vector3(0, SILL_TOP - 0.03, sill_center_z), _mat("desk", Color(0.50, 0.49, 0.48)))
 
 
 # -------------------------------------------------------------------- 工作台
@@ -177,11 +177,11 @@ func _build_workbench(root: Node3D) -> void:
 	var top_c := Vector3(0, DESK_TOP - 0.03, (DESK_NEAR_Z + DESK_FAR_Z) * 0.5)
 	var top_d := DESK_NEAR_Z - DESK_FAR_Z
 	_box(bench, "Top", Vector3(DESK_W, 0.06, top_d), top_c,
-		_mat("desk", Color(0.38, 0.40, 0.43)))
+		_mat("desk", Color(0.50, 0.49, 0.48)))
 
 	var leg_h := DESK_TOP - 0.06
 	var leg_x := DESK_W * 0.5 - 0.10
-	var leg_m := _mat("metal", Color(0.24, 0.25, 0.27), 0.6)
+	var leg_m := _mat("metal", Color(0.20, 0.22, 0.25), 0.6)
 	for i in 2:
 		var sx := -leg_x if i == 0 else leg_x
 		_box(bench, "LegL%d" % i, Vector3(0.07, leg_h, 0.07),
@@ -197,7 +197,7 @@ func _build_cabinet(root: Node3D) -> void:
 	cab.name = "Cabinet"
 	root.add_child(cab)
 
-	var body_m := _mat("cabinet", Color(0.28, 0.29, 0.31))
+	var body_m := _mat("cabinet", Color(0.34, 0.39, 0.44))
 	var cab_w := CAB_X_MAX - CAB_X_MIN
 	var cab_cx := (CAB_X_MIN + CAB_X_MAX) * 0.5
 	var cab_h := CAB_Y_MAX - CAB_Y_MIN
@@ -228,10 +228,10 @@ func _build_cabinet(root: Node3D) -> void:
 
 
 func _build_cabinet_slots(cab: Node3D) -> void:
-	var frosted := _mat("frosted", Color(0.74, 0.78, 0.82, 0.55), 0.35, true)
-	var inner := _mat("slot_inner", Color(0.10, 0.11, 0.12))
-	var led := _mat("led", Color(1.0, 0.93, 0.80), 0.4, false, Color(1.0, 0.88, 0.68) * 1.6)
-	var plate := _mat("label_plate", Color(0.85, 0.86, 0.88), 0.7)
+	var frosted := _mat("frosted", Color(0.82, 0.87, 0.92, 0.88), 0.35, true)
+	var inner := _mat("slot_inner", Color(0.09, 0.10, 0.12))
+	var led := _mat("led", Color(1.0, 0.93, 0.80), 0.4, false, Color(1.0, 0.88, 0.68) * 3.0)
+	var plate := _mat("label_plate", Color(0.90, 0.92, 0.94), 0.7)
 
 	# 中间行 = 精细格位：内衬 + 标签板 + 灯带，无柜门
 	# 其余 3 行 = 磨砂柜门（需求 3.2：其余格位封闭或磨砂）
@@ -269,10 +269,10 @@ func _build_equipment(root: Node3D) -> void:
 	eq.name = "Equipment"
 	root.add_child(eq)
 
-	var dev_m := _mat("device", Color(0.17, 0.18, 0.20), 0.5)
-	var screen_m := _mat("screen", Color(0.06, 0.09, 0.12), 0.3, false, Color(0.10, 0.30, 0.42))
-	var accent := _mat("accent", Color(0.08, 0.42, 0.52), 0.5, false, Color(0.10, 0.55, 0.68))
-	var tray_m := _mat("tray", Color(0.30, 0.33, 0.36), 0.7)
+	var dev_m := _mat("device", Color(0.14, 0.16, 0.19), 0.5)
+	var screen_m := _mat("screen", Color(0.05, 0.08, 0.11), 0.3, false, Color(0.05, 0.14, 0.18))
+	var accent := _mat("accent", Color(0.12, 0.46, 0.52), 0.55, false, Color(0.08, 0.38, 0.44))
+	var tray_m := _mat("tray", Color(0.26, 0.29, 0.33), 0.7)
 
 	# --- 显示器（左后）---
 	var mon_x := -0.80
@@ -354,50 +354,138 @@ func _build_anchors(root: Node3D) -> void:
 		anchors.add_child(m)
 
 
-# ------------------------------------------------------------------ 临时光照
+# ---------------------------------------------------------------------- 光照
 
-func _build_temp_light(root: Node3D) -> void:
-	# M3 会整体重做光照。这里只保证灰盒可读：一盏主光给方向感，
-	# 两盏补光避免背光面死黑，外加一个环境光兜底。
-	var lights := Node3D.new()
-	lights.name = "TempLighting"
-	root.add_child(lights)
+func _build_lighting(root: Node3D) -> void:
+	# M3 的光照骨架：环境 + 顶灯 + 药柜灯带 + 患者补光。
+	#
+	# 为什么不用 LightmapGI：Godot 4.7.2 没有把 LightmapGI::bake() 暴露给 GDScript
+	# （方法表里只有 set/get 参数），烘焙只能由编辑器工具栏触发。无法脚本化意味着
+	# 无法自动化验收，且 W4 每次换资产都要人工重烘一次。
+	# 本场景的负载（单房间 + 7 盏灯）在 3050 Ti 上实时阴影的余量充足，
+	# 因此改用「实时灯光 + SSAO」路线。几何已开 UV2，若后续要切烘焙，
+	# 加一个 LightmapGI 节点点一次 Bake 即可，不需要重建几何。
+	var rig := Node3D.new()
+	rig.name = "Lighting"
+	root.add_child(rig)
 
-	# 环境光：灰盒阶段用纯色环境光而不是天空盒，避免天空色干扰对材质的判断
+	_build_environment(rig)
+	_build_ceiling_fixtures(rig)
+	_build_downlights(rig)
+	_build_cabinet_led(rig)
+	_build_patient_fill(rig)
+
+
+func _build_environment(parent: Node3D) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.04, 0.05, 0.06)
+	env.background_color = Color(0.03, 0.04, 0.055)
+	# 环境光给背光面兜底，避免死角纯黑（M3 验收第 1 条）
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.62, 0.72)
-	env.ambient_light_energy = 0.12
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_color = Color(0.46, 0.52, 0.60)
+	env.ambient_light_energy = 0.22
+
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+
+	# Glow：只让灯带、灯盘、屏幕这类 HDR 值溢出的元素发光，不做全屏柔光
+	env.glow_enabled = true
+	env.glow_intensity = 0.35
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.10
+
+	# SSAO：给接触面加暗角，是「物件不飘在台面上」最廉价的手段
+	env.ssao_enabled = true
+	env.ssao_radius = 0.35
+	env.ssao_intensity = 1.6
+	env.ssao_power = 1.5
+
 	var we := WorldEnvironment.new()
-	we.name = "TempWorldEnvironment"
+	we.name = "WorldEnvironment"
 	we.environment = env
-	lights.add_child(we)
+	parent.add_child(we)
 
-	var key := DirectionalLight3D.new()
-	key.name = "TempKeyLight"
-	key.rotation_degrees = Vector3(-48, -35, 0)
-	key.light_energy = 0.45
-	key.shadow_enabled = true
-	lights.add_child(key)
 
-	# 窗口侧补光：M3 §5.2-2 的「动态患者光照不匹配」问题从这个前提开始验证
-	var fill_window := OmniLight3D.new()
-	fill_window.name = "TempWindowFill"
-	fill_window.position = Vector3(0, 2.4, -2.2)
-	fill_window.omni_range = 5.5
-	fill_window.light_energy = 0.55
-	lights.add_child(fill_window)
+func _build_ceiling_fixtures(parent: Node3D) -> void:
+	# 可见的灯具本体。灯光必须有可见来源，否则画面上会出现「无源之亮」，
+	# 观众说不出哪里不对但会觉得假。
+	var fixture_m := _mat("fixture", Color(0.95, 0.96, 0.98), 0.4, false,
+		Color(1.0, 0.96, 0.88) * 2.0)
+	var spots: Array[Vector3] = [
+		Vector3(-1.2, 2.985, -0.95),
+		Vector3(1.2, 2.985, -0.95),
+		Vector3(0.0, 2.985, 1.15),
+	]
+	for i in spots.size():
+		_box(parent, "CeilingFixture_%d" % (i + 1), Vector3(0.70, 0.02, 0.34),
+			spots[i], fixture_m, false)
 
-	# 工作台上方补光：让台面设备（扫描仪、显示器）有可读的明暗层次
-	var fill_desk := OmniLight3D.new()
-	fill_desk.name = "TempDeskFill"
-	fill_desk.position = Vector3(0, 2.3, -0.3)
-	fill_desk.omni_range = 4.5
-	fill_desk.light_energy = 0.25
-	lights.add_child(fill_desk)
+
+func _build_downlights(parent: Node3D) -> void:
+	# 三盏筒灯：工作台上方两盏做主光，药柜前方一盏压住柜面。
+	# 用 SpotLight 而不是 DirectionalLight —— 室内空间用平行光会在墙上留下
+	# 不合理的长阴影，方向一致性反而更差。
+	var lamps: Array[Vector3] = [
+		Vector3(-1.2, 2.94, -0.95),
+		Vector3(1.2, 2.94, -0.95),
+		Vector3(0.0, 2.94, 1.15),
+	]
+	for i in lamps.size():
+		var s := SpotLight3D.new()
+		s.name = "Downlight_%d" % (i + 1)
+		s.position = lamps[i]
+		s.rotation_degrees = Vector3(-90, 0, 0)
+		s.spot_range = 5.0
+		s.spot_angle = 58.0
+		s.spot_angle_attenuation = 0.9
+		s.light_energy = 1.2
+		s.light_color = Color(1.0, 0.98, 0.96)
+		s.shadow_enabled = true
+		s.shadow_blur = 1.2
+		parent.add_child(s)
+
+
+func _build_cabinet_led(parent: Node3D) -> void:
+	# 药柜精细格位的灯带补光。发光材质本身不会照亮周围，
+	# 必须配一盏不投影的小范围 Omni，否则格位看起来只是「贴了一张亮纸条」。
+	for i in CAB_COL_X.size():
+		var o := OmniLight3D.new()
+		o.name = "SlotLed_%d" % (i + 1)
+		o.position = Vector3(CAB_COL_X[i], CAB_ROW_Y[FINE_ROW] + 0.12, CAB_FRONT_Z + 0.22)
+		o.omni_range = 1.1
+		o.light_energy = 0.8
+		o.light_color = Color(1.0, 0.87, 0.70)
+		o.shadow_enabled = false
+		parent.add_child(o)
+
+
+func _build_patient_fill(parent: Node3D) -> void:
+	# 患者补光（T3.4）。患者是动态物体，拿不到任何静态光照的照顾，
+	# 没有这盏灯就会明显「浮」在窗口前。
+	# 位置在窗口上沿之上（y=2.6 > 窗口顶 2.10），第一人称看不到灯具本体。
+	var fill := SpotLight3D.new()
+	fill.name = "PatientFill"
+	fill.position = Vector3(0.25, 2.60, -1.85)
+	fill.rotation_degrees = Vector3(-66, 0, 0)
+	fill.spot_range = 4.5
+	fill.spot_angle = 36.0
+	fill.spot_angle_attenuation = 1.2
+	fill.light_energy = 0.75
+	fill.light_color = Color(1.0, 0.95, 0.88)
+	fill.shadow_enabled = true
+	fill.shadow_blur = 1.5
+	parent.add_child(fill)
+
+	# 患者侧的环境补光：避免补光边缘出现硬截断
+	var amb := OmniLight3D.new()
+	amb.name = "PatientAmbient"
+	amb.position = Vector3(0.25, 1.80, -2.20)
+	amb.omni_range = 3.0
+	amb.light_energy = 0.25
+	amb.light_color = Color(0.80, 0.86, 0.95)
+	amb.shadow_enabled = false
+	parent.add_child(amb)
 
 
 # -------------------------------------------------------------------- helpers

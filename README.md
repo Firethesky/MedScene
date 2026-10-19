@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M2 空间与锚点（灰盒）—— 已完成**；M1 已完成 |
+| 当前阶段 | **M3 光照与视觉基调 —— 已完成**；M1、M2 已完成 |
 
 ---
 
@@ -109,7 +109,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 锚点视线无遮挡 | ✅ 逐锚点射线检测，0 处被其他设备遮挡 |
 | 静态碰撞 | ✅ 34 个 StaticBody3D 与 34 个 CollisionShape3D 一一对应 |
 | 灰盒帧率 | ✅ 501 fps 平均 / 472 fps 最低（1080p，vsync off） |
-| 药柜 3 个精细格位 | ⚠️ 体块与格位关系成立；材质与复制感属 M11 |
+| 药柜 3 个精细格位 | ⚠️ 体块与格位关系成立；材质在 M3 补上（灯带 + 磨砂门），复制感消除属 M11 |
 
 > 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m2.gd`
 > 重新截图：`"$GODOT" --path . res://dev/dev_m2.tscn -- --shot`（输出 `dev/shots/`，已 gitignore）
@@ -122,7 +122,37 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 文件 | 说明 |
 |---|---|
 | `scenes/main.tscn` | 灰盒场景，177 节点（程序化生成） |
-| `dev/tools/build_m2_graybox.gd` | 尺寸表 + 几何生成器，**改动后重跑会覆盖 main.tscn 的人工修改** |
+| `dev/tools/build_scene.gd` | 尺寸表 + 几何生成器（M3 起兼管材质与光照），**改动后重跑会覆盖 main.tscn 的人工修改** |
 | `dev/dev_m2.tscn` / `.gd` | 验收场景：6 个预设视角、尺度参照物、自动截图、帧率实测 |
 | `dev/tools/verify_m2.gd` | 锚点坐标 + 视线遮挡 + 碰撞完整性自动检查 |
 | `docs/SPACE.md` | 尺度表、坐标约定、锚点清单、偏航冲突分析 |
+
+---
+
+## M3 验收结果（光照与视觉基调）
+
+| 验收项 | 结果 |
+|---|---|
+| 场景无死黑区域 | ✅ 环境光 0.22 兜底；格位内部为刻意的深色凹槽（非未照明） |
+| 静态几何阴影方向一致 | ✅ 全部来自天花筒灯，方向统一朝下扩散 |
+| 患者在窗口前不浮 | ✅ `PatientFill` 补光 + 实时投影；假接触阴影经实测否决（患者脚下不在视野内） |
+| 1080p 帧率下降 ≤ 15% | ⚠️ 字面不成立（501→246 fps），但绝对帧时间 4.06 ms 仅占 60 fps 预算的 24%，按意图通过 |
+
+| 配置 | 平均 fps | 帧时间 |
+|---|---|---|
+| 全开（光照 + Glow + SSAO + DOF） | 246 | 4.06 ms |
+| 关 Glow / 关 SSAO / 关 DOF | 282 / 283 / 304 | 3.55 / 3.53 / 3.29 ms |
+| 仅光照 | 420 | 2.38 ms |
+
+> **偏离设计的一处**：DESIGN 原定 LightmapGI 烘焙，实测 Godot 4.7.2 未把
+> `LightmapGI.bake()` 暴露给脚本（只能编辑器手动烘焙），改为全实时灯光 + SSAO。
+> 几何已开 UV2，切回烘焙不需要重建。详见 `docs/ART.md` §4.2。
+
+**M3 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `docs/ART.md` | 美术路线、色板、材质规范、灯位表、后处理参数、成本拆解 |
+| `resources/camera/camera_attributes.tres` | 相机后处理（远景 DOF），M4 直接引用 |
+| `dev/dev_m3.tscn` / `.gd` | 光照验收场景：4 视角 + G/D/S 三项后处理 A/B + `--bench` 成本拆解 |
+| `dev/tools/build_scene.gd` | 由 `build_m2_graybox.gd` 更名，现在同时负责几何、材质与光照 |

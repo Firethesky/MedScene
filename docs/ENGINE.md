@@ -187,6 +187,10 @@ Dummy 渲染器，测不出真实帧率。
 # 灰盒场景
 "E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
   --path . res://dev/dev_m2.tscn -- --bench
+
+# 光照场景 + 后处理成本拆解（5 档：全开 / 关 Glow / 关 SSAO / 关 DOF / 仅光照）
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m3.tscn -- --bench
 ```
 
 `--bench` 会临时关闭垂直同步（否则被锁在 60），跑 5 s 后打印 avg/min 并退出。
@@ -201,6 +205,13 @@ Dummy 渲染器，测不出真实帧率。
 
 依次截 6 个预设视角到 `dev/shots/`（已 gitignore，可随时重新生成）。
 交互模式下按 `1`–`6` 切视角、`P` 单张截图、按住右键环顾。
+
+M3 用同一开关截 4 个视角 + 1 张关后处理的 A/B 对比：
+
+```bash
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m3.tscn -- --shot
+```
 
 **截图前必须等若干帧**（`WARMUP_FRAMES = 8`）：第一帧的光照与 TAA 尚未收敛，
 直接截会得到一张偏暗、带锯齿的图，容易误判为「光照有问题」。
