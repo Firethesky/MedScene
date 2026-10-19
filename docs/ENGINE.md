@@ -73,7 +73,56 @@ mkdir -p build/windows
 
 ---
 
-## 4. 已知坑：GDScript 未声明类型按错误处理
+## 4. 已知坑：输入映射的两个静默失效（M1 首版全中）
+
+这两个坑的共同点是**不会报错**：工程能跑、编辑器里输入表看着正常、代码里
+`Input.is_action_just_pressed("interact")` 语法正确，但按 F 就是没反应。
+M1 首版两个都踩了，靠 `dev/tools/verify_m1.gd` 才查出来。
+
+### 4.1 `InputMap.add_action()` 不写回 `project.godot`
+
+`InputMap` 是运行时单例，`add_action()` / `action_add_event()` 只改内存。
+进程退出后全部丢失，表现是「本机能跑，clone 到另一台机器没有输入」。
+
+必须同时写 `ProjectSettings`：
+
+```gdscript
+ProjectSettings.set_setting("input/%s" % name, {
+    "deadzone": 0.2,
+    "events": events,   # Array[InputEvent]
+})
+```
+
+写入后 `project.godot` 才会出现 `[input]` 段。**判断依据不是「脚本跑成功了」，
+而是 `grep '^\[input\]' project.godot` 有输出。**
+
+### 4.2 `InputEvent.new()` 的 `device` 默认不是 -1
+
+Godot 4.7 里：
+
+| 类型 | `.new()` 后的 `device` |
+|---|---|
+| `InputEventKey` | **16**（键盘设备类型位） |
+| `InputEventMouseButton` | **32**（鼠标设备类型位） |
+
+而 `InputEvent::is_match()` 只在**存储端** `device == -1` 时才忽略设备比对。
+于是脚本生成的动作在编辑器里看得见、按下去匹配不上，真实按键 `device = 0` 永远不命中。
+
+```gdscript
+var e := InputEventKey.new()
+e.keycode = KEY_F
+e.physical_keycode = KEY_F
+e.device = -1          # 必须显式设置
+```
+
+编辑器 UI 手动配置写的就是 `-1`，所以手配工程不会踩这个坑 —— 这也是它难以排查的原因：
+网上所有手写 InputMap 的示例都默认 `-1`，没人提这一句。
+
+`verify_m1.gd` 的「匹配」检查会用模拟事件走一遍真实匹配路径，把这类失效挡在 M1。
+
+---
+
+## 5. 已知坑：GDScript 未声明类型按错误处理
 
 `debug/gdscript/warnings/untyped_declaration = 1`（Error）。这是刻意开的：
 DESIGN §3.1 要求「全程加静态类型注解」，靠编译器强制执行比靠自觉可靠。
@@ -87,7 +136,7 @@ DESIGN §3.1 要求「全程加静态类型注解」，靠编译器强制执行�
 
 ---
 
-## 5. Git LFS
+## 6. Git LFS
 
 `.gitattributes` 已登记 `.glb/.gltf/.blend/.fbx/.obj/.png/.jpg/.exr/.hdr/.psd/.ttf/.wav`
 等二进制走 LFS。**尚未有二进制资产入库，规则已用探针文件验证生效**（M1）。
@@ -106,3 +155,52 @@ git lfs version      # 正常输出 git-lfs/3.7.1
 
 普通的 `git add` / `git commit` 不受影响 —— LFS 过滤器经 `sh` 执行，能正确解析
 那个脚本包装。只有 `git lfs ls-files`、`git lfs track` 这类**子命令**需要上面的 PATH 前置。
+
+---
+
+## 7. 验收与测量命令
+
+### 7.1 自动检查（headless，可进 CI）
+
+```bash
+GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
+
+# M1：引擎/基线/输入映射/输入匹配/Autoload
+"$GODOT" --headless --path . --script res://dev/tools/verify_m1.gd
+
+# M2：锚点坐标/视线遮挡/碰撞完整性
+"$GODOT" --headless --path . --script res://dev/tools/verify_m2.gd
+```
+
+两者均以退出码表示结果（0 通过 / 1 失败），失败项以 `✗` 开头。
+
+### 7.2 帧率实测
+
+**必须用非 headless 的可执行文件**（`Godot_v4.7.2-stable_win64.exe`），headless 用
+Dummy 渲染器，测不出真实帧率。
+
+```bash
+# 空场景基线
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m1.tscn -- --bench
+
+# 灰盒场景
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m2.tscn -- --bench
+```
+
+`--bench` 会临时关闭垂直同步（否则被锁在 60），跑 5 s 后打印 avg/min 并退出。
+交付版本必须保持 `display/window/vsync/vsync_mode = 1`，只在测量时临时关闭。
+
+### 7.3 场景截图
+
+```bash
+"E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe" \
+  --path . res://dev/dev_m2.tscn -- --shot
+```
+
+依次截 6 个预设视角到 `dev/shots/`（已 gitignore，可随时重新生成）。
+交互模式下按 `1`–`6` 切视角、`P` 单张截图、按住右键环顾。
+
+**截图前必须等若干帧**（`WARMUP_FRAMES = 8`）：第一帧的光照与 TAA 尚未收敛，
+直接截会得到一张偏暗、带锯齿的图，容易误判为「光照有问题」。

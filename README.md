@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M1 工程基座 —— 已完成** |
+| 当前阶段 | **M2 空间与锚点（灰盒）—— 已完成**；M1 已完成 |
 
 ---
 
@@ -74,6 +74,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 "$GODOT" --headless --path . --import      # 首次 clone 后必跑
 "$GODOT" --path . res://dev/dev_m1.tscn    # M1 自检（版本/分辨率/FPS/Autoload）
+"$GODOT" --path . res://dev/dev_m2.tscn    # M2 灰盒自检（1–6 切视角，P 截图）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -84,11 +85,44 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 | 验收项 | 结果 |
 |---|---|
-| 空场景 1080p ≥ 100 fps | **待补** —— 需在目标机（RTX 3050 Ti Laptop）上运行 `dev/dev_m1.tscn` 实测 |
+| 空场景 1080p ≥ 100 fps | ✅ **1537 fps 平均 / 108 fps 最低**（RTX 3050 Ti Laptop，vsync off，5 s 采样） |
 | exe 在无 Godot 环境可启动 | ✅ `MedScene.exe --headless --quit` 退出码 0，Autoload 正常，无缺资源报错 |
 | `git clone` 后可直接打开 | ✅ 仓库已初始化，LFS 规则已验证生效 |
-| 输入映射 | ✅ `interact`(F) / `look_hold`(右键) / `ui_click`(左键) / `ui_*` / `debug_reset`(R) |
+| 输入映射 | ✅ `interact`(F) / `look_hold`(右键) / `ui_click`(左键) / `debug_reset`(R)，**已持久化到 `project.godot` 且实测可命中** |
 | Autoload | ✅ `EventBus`、`Director` 均可访问 |
 
-> 帧率一项留白是刻意的：当前开发环境不是目标机，在此处测出的数字没有参考价值。
-> M1 提供了 `dev/dev_m1.tscn` 作为测量工具，请在 3050 Ti 笔记本上跑一次并回填本表。
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m1.gd`
+>
+> 首版 M1 有两个静默缺陷，已修：① `InputMap.add_action()` 不写回 `ProjectSettings`，
+> 输入动作退出进程即丢失；② `InputEventKey.new()` 默认 `device = 16`（非 -1），
+> 导致按键匹配失败。详见 `docs/ENGINE.md` §4–5。
+
+---
+
+## M2 验收结果（灰盒阶段）
+
+| 验收项 | 结果 |
+|---|---|
+| 三区空间成立、无穿墙 | ✅ 窗口 / 台面 / 药柜在 0°、90°、120°、175°、-90° 五个视角均可见 |
+| 尺度比例合理 | ✅ 视点 1.20 / 台面 0.78 / 窗口台面 1.00 / 药柜 2.00，以 1 m 立方体与 1.70 m 占位体比对 |
+| 12 个坐标锚点 | ✅ 12/12 存在且与 `docs/SPACE.md` §5 一致（容差 5 mm） |
+| 锚点视线无遮挡 | ✅ 逐锚点射线检测，0 处被其他设备遮挡 |
+| 静态碰撞 | ✅ 34 个 StaticBody3D 与 34 个 CollisionShape3D 一一对应 |
+| 灰盒帧率 | ✅ 501 fps 平均 / 472 fps 最低（1080p，vsync off） |
+| 药柜 3 个精细格位 | ⚠️ 体块与格位关系成立；材质与复制感属 M11 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m2.gd`
+> 重新截图：`"$GODOT" --path . res://dev/dev_m2.tscn -- --shot`（输出 `dev/shots/`，已 gitignore）
+>
+> **未决项**：M4 的偏航限位 ±120° 与药柜位置冲突 —— 正后方格位在限位内看不到，
+> 「转身取药」做不出来。需在 M4 开工前决策，详见 `docs/SPACE.md` §6。
+
+**M2 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scenes/main.tscn` | 灰盒场景，177 节点（程序化生成） |
+| `dev/tools/build_m2_graybox.gd` | 尺寸表 + 几何生成器，**改动后重跑会覆盖 main.tscn 的人工修改** |
+| `dev/dev_m2.tscn` / `.gd` | 验收场景：6 个预设视角、尺度参照物、自动截图、帧率实测 |
+| `dev/tools/verify_m2.gd` | 锚点坐标 + 视线遮挡 + 碰撞完整性自动检查 |
+| `docs/SPACE.md` | 尺度表、坐标约定、锚点清单、偏航冲突分析 |

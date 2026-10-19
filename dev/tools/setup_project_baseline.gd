@@ -75,30 +75,28 @@ func _setup_render_baseline() -> void:
 func _setup_actions() -> void:
 	# --- 业务交互 ---
 	# interact 是全项目唯一的 3D 交互键（需求 4.2 / 验收标准「无例外」）
-	_action("interact", [_key(KEY_F)])
+	_custom_action("interact", [_key(KEY_F)])
 
 	# --- 视角 ---
 	# look_hold：按住鼠标右键环顾，松开恢复光标（决策 A，DESIGN §5.1-1）
-	_action("look_hold", [_mouse(MOUSE_BUTTON_RIGHT)])
+	_custom_action("look_hold", [_mouse(MOUSE_BUTTON_RIGHT)])
 
 	# --- UI ---
 	# Control 的点击由引擎 gui_input 原生处理，这里登记是为了让 M6 能用
 	# Input.is_action_just_pressed() 统一判断，避免两套输入路径。
-	_action("ui_click", [_mouse(MOUSE_BUTTON_LEFT)])
-
-	# --- Godot 标准 UI 动作（默认工程自带；本工程由脚本重建，补齐以免 UI 导航失效）---
-	_action("ui_accept", [_key(KEY_ENTER), _key(KEY_KP_ENTER), _key(KEY_SPACE)])
-	_action("ui_cancel", [_key(KEY_ESCAPE)])
-	_action("ui_focus_next", [_key(KEY_TAB)])
-	_action("ui_focus_prev", [_key_shift(KEY_TAB)])
-	_action("ui_left", [_key(KEY_LEFT)])
-	_action("ui_right", [_key(KEY_RIGHT)])
-	_action("ui_up", [_key(KEY_UP)])
-	_action("ui_down", [_key(KEY_DOWN)])
+	_custom_action("ui_click", [_mouse(MOUSE_BUTTON_LEFT)])
 
 	# --- 调试 ---
 	# 触发 Director.reset()，用于 M8 的复位验收与演示现场的应急重置
-	_action("debug_reset", [_key(KEY_R)])
+	_custom_action("debug_reset", [_key(KEY_R)])
+
+	# --- Godot 标准 UI 动作 ---
+	# 引擎自带完整绑定（含手柄）。这里只做「缺失则补」，绝不 erase 重建 ——
+	# 重建会把引擎默认的手柄绑定一起丢掉，属于静默降级。
+	_ensure_action("ui_accept", [_key(KEY_ENTER), _key(KEY_KP_ENTER), _key(KEY_SPACE)])
+	_ensure_action("ui_cancel", [_key(KEY_ESCAPE)])
+	_ensure_action("ui_focus_next", [_key(KEY_TAB)])
+	_ensure_action("ui_focus_prev", [_key_shift(KEY_TAB)])
 
 
 # -------------------------------------------------------------- 自定义设置
@@ -123,18 +121,43 @@ func _setup_custom_settings() -> void:
 
 # ---------------------------------------------------------------- helpers
 
-func _action(name: StringName, events: Array[InputEvent]) -> void:
+## 写入一个「项目自定义」动作。
+##
+## 关键坑（M1 首版踩过）：InputMap.add_action() 只改内存中的输入表，
+## 不会写回 ProjectSettings。不额外写 input/<name> 的话，进程退出后动作就消失了
+## —— 表现为「本机编辑器里能跑，clone 到另一台机器没有输入」。
+## 由 dev/tools/verify_m1.gd 的「落盘」检查兜底。
+func _custom_action(name: StringName, events: Array[InputEvent]) -> void:
 	if InputMap.has_action(name):
 		InputMap.erase_action(name)
 	InputMap.add_action(name, DEADZONE)
+	var ev_array: Array[InputEvent] = []
 	for e in events:
 		InputMap.action_add_event(name, e)
+		ev_array.append(e)
+	ProjectSettings.set_setting("input/%s" % name, {
+		"deadzone": DEADZONE,
+		"events": ev_array,
+	})
+
+
+## 仅当动作不存在时才补建，已有则原样保留（保护引擎默认绑定）。
+func _ensure_action(name: StringName, events: Array[InputEvent]) -> void:
+	if InputMap.has_action(name):
+		return
+	_custom_action(name, events)
 
 
 func _key(k: Key) -> InputEventKey:
 	var e := InputEventKey.new()
 	e.keycode = k
 	e.physical_keycode = k
+	# 必须显式置 -1（= 任意设备）。
+	# Godot 4.7 的 InputEventKey.new() 默认 device = 16（键盘设备类型位），
+	# 而 InputEvent::is_match() 只在存储端 device == -1 时才忽略设备匹配。
+	# 结果是：脚本生成的动作在编辑器里看着正常，实际按 F 完全不触发。
+	# 编辑器 UI 手动配置写的就是 -1，所以手配工程不会踩这个坑。
+	e.device = -1
 	return e
 
 
@@ -147,4 +170,6 @@ func _key_shift(k: Key) -> InputEventKey:
 func _mouse(button: MouseButton) -> InputEventMouseButton:
 	var e := InputEventMouseButton.new()
 	e.button_index = button
+	# 同上：InputEventMouseButton.new() 默认 device = 32（鼠标设备类型位）
+	e.device = -1
 	return e

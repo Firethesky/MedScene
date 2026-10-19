@@ -11,6 +11,8 @@ extends Control
 ##   godot --path . res://dev/dev_m1.tscn
 
 const TARGET_FPS := 100
+## 基准测试时长（秒）。前 1 秒不计入统计，避开启动期的编译与上传抖动。
+const BENCH_SECONDS := 5.0
 
 @onready var _label: Label = $Panel/Label
 
@@ -18,10 +20,21 @@ var _fps_accum: float = 0.0
 var _fps_frames: int = 0
 var _fps: float = 0.0
 
+var _bench := false
+var _bench_t := 0.0
+var _bench_frames: int = 0
+var _bench_min: float = 99999.0
+
 
 func _ready() -> void:
 	# 空场景不接收输入，避免自检场景被鼠标事件干扰
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# --bench：关闭垂直同步测引擎上限。
+	# 验收项「1080p ≥ 100 fps」在 vsync 开启时会被锁在 60，测不出来。
+	# 交付版本必须保持 vsync 开启（见 docs/ENGINE.md），仅测量时临时关闭。
+	if "--bench" in OS.get_cmdline_user_args():
+		_bench = true
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_render()
 
 
@@ -33,6 +46,17 @@ func _process(delta: float) -> void:
 		_fps_accum = 0.0
 		_fps_frames = 0
 		_render()
+
+	if _bench:
+		_bench_t += delta
+		if _bench_t > 1.0:
+			_bench_frames += 1
+			_bench_min = minf(_bench_min, 1.0 / maxf(delta, 0.00001))
+		if _bench_t >= BENCH_SECONDS + 1.0:
+			var avg := float(_bench_frames) / (_bench_t - 1.0)
+			print("[BENCH] 空场景 1920x1080 vsync=off  avg=%.0f fps  min=%.0f fps  (%.1f s)"
+				% [avg, _bench_min, _bench_t - 1.0])
+			get_tree().quit()
 
 
 func _render() -> void:
