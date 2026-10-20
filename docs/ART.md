@@ -89,7 +89,7 @@ DESIGN 原文写的是「LightmapGI 烘焙 + 1–2 盏实时阴影光源」。M3
 
 **③ 退路是通的。** 所有 BoxMesh 都开了 `add_uv2 = true`（`lightmap_size_hint` 已自动生成），几何本身是烘焙就绪的。若后续确要切烘焙：加一个 `LightmapGI` 节点 → 编辑器里点一次 Bake → 关掉筒灯的阴影。不需要重建任何几何。
 
-> 这个改动是对 DESIGN 的实质偏离，已在 DESIGN.md M3 处标注。
+> 这个改动是对 DESIGN 的实质偏离，已在 DESIGN.md M3 处标注；§3.1 选型总表与 T3.3 任务项也已同步为「全实时 + SSAO」，不再是两套说法并存。
 
 ---
 
@@ -176,9 +176,27 @@ RENDER="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe"
 # 重建场景（几何 + 材质 + 光照，会覆盖 main.tscn）
 "$GODOT" --headless --path . --script res://dev/tools/build_scene.gd
 
+# 自动验收（76 项断言，无需渲染）
+"$GODOT" --headless --path . --script res://dev/tools/verify_m3.gd
+
 # 截图（5 张：4 个视角 + 1 张关后处理的 A/B）
 "$RENDER" --path . res://dev/dev_m3.tscn -- --shot
 
 # 逐项后处理成本测量
 "$RENDER" --path . res://dev/dev_m3.tscn -- --bench
 ```
+
+### 8.1 观感判据如何变成断言
+
+M3 的四条验收项都是观感描述，没法直接断言。`verify_m3.gd` 的做法是断言**判据成立的机制**：
+
+| 验收项 | 可断言的机制 |
+|---|---|
+| 场景无死黑区域 | 环境光来源为 `COLOR`，能量在 [0.25, 0.40]，颜色亮度 ≥ 0.40 |
+| 静态几何阴影方向一致 | 无 `DirectionalLight3D`；全部投影灯都是朝下的 `SpotLight3D`（光轴 y 分量 ≤ −0.5） |
+| 患者在窗口前不浮 | `PatientFill` 投影开启、能量 ≥ 0.6；患者胸口偏离光轴 0.3°（半角 18°）、距离 1.70 m（射程 4.5 m）；`PatientAmbient` 覆盖 0.83 m（射程 3.0 m） |
+| 1080p 帧率下降 ≤ 15% | **不在脚本内**（headless 不渲染），用 `--bench` 或 `verify_m12.gd`；该条按字面不成立，理由见 §6 |
+
+附带断言了三条容易被「顺手改坏」的约定：台面 albedo 必须比墙面暗（§2 的踩坑）、
+玻璃必须无碰撞（否则挡住 M5 射线）、113 个静态 `BoxMesh` 全部 `add_uv2`（§4.2 的烘焙退路）。
+后处理数值（Glow 阈值 / SSAO 半径 / DOF 2.05-1.55-0.09）也逐项锁定，改动会直接报错而非静默漂移。

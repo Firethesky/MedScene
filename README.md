@@ -79,6 +79,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --headless --path . --import      # 首次 clone 后必跑
 "$GODOT" --path . res://dev/dev_m1.tscn    # M1 自检（版本/分辨率/FPS/Autoload）
 "$GODOT" --path . res://dev/dev_m2.tscn    # M2 灰盒自检（1–6 切视角，P 截图）
+"$GODOT" --path . res://dev/dev_m3.tscn    # M3 光照自检（1–4 视角，G/D/S 后处理 A/B，P 截图）
 "$GODOT" --path . res://dev/dev_m5.tscn    # M5 交互自检（1–5 对准物件，F 执行，6 转身）
 "$GODOT" --path . res://dev/dev_m6.tscn    # M6 UI 自检（1 处方，2 勾选，Tab 清单，I 药品信息）
 "$GODOT" --path . res://dev/dev_m8.tscn    # M8 流程自检（F 推进 8 步，R 复位，走完自动循环）
@@ -153,6 +154,14 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 关 Glow / 关 SSAO / 关 DOF | 282 / 283 / 304 | 3.55 / 3.53 / 3.29 ms |
 | 仅光照 | 420 | 2.38 ms |
 
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m3.gd`（76 项断言）
+>
+> 该脚本把四条**观感判据**拆成「判据成立的机制」来断言，而不是靠截图目视：
+> 无死黑 → 环境光能量区间；阴影方向一致 → 无平行光且全部投影灯朝下；
+> 患者不浮 → 胸口落在 `PatientFill` 光锥内 + 环境兜底覆盖；灯带发光 → 自发光峰值超过 Glow 阈值。
+> 另含材质明度关系（台面必须比墙面暗）、玻璃无碰撞、113 个静态 BoxMesh 的 UV2 完整性、相机 DOF 参数。
+> 帧率不在脚本内测（headless 不渲染），用 `dev_m3.tscn --bench` 或 `verify_m12.gd`。
+>
 > **偏离设计的一处**：DESIGN 原定 LightmapGI 烘焙，实测 Godot 4.7.2 未把
 > `LightmapGI.bake()` 暴露给脚本（只能编辑器手动烘焙），改为全实时灯光 + SSAO。
 > 几何已开 UV2，切回烘焙不需要重建。详见 `docs/ART.md` §4.2。
@@ -164,6 +173,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `docs/ART.md` | 美术路线、色板、材质规范、灯位表、后处理参数、成本拆解 |
 | `resources/camera/camera_attributes.tres` | 相机后处理（远景 DOF），M4 直接引用 |
 | `dev/dev_m3.tscn` / `.gd` | 光照验收场景：4 视角 + G/D/S 三项后处理 A/B + `--bench` 成本拆解 |
+| `dev/tools/verify_m3.gd` | 76 项确定性断言：环境光 / 灯位与朝向 / 患者补光覆盖 / 材质明度 / UV2 / DOF 参数 |
 | `dev/tools/build_scene.gd` | 由 `build_m2_graybox.gd` 更名，现在同时负责几何、材质与光照 |
 
 ---
