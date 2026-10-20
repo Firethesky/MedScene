@@ -22,6 +22,15 @@ var _data: Dictionary = {}
 func _ready() -> void:
 	EventBus.screen_content_changed.connect(_on_content_changed)
 	EventBus.prescription_updated.connect(_on_prescription)
+	EventBus.round_reset.connect(_on_round_reset)
+	_show_idle()
+
+
+## 一轮结束（T8.4）：屏幕复位。
+## 只调 _show_idle() 不够 —— _data 里还留着上一轮的患者编号，
+## 下一轮若在广播处方之前有人重绘一次，就会闪出上一位患者的号。
+func _on_round_reset() -> void:
+	_data.clear()
 	_show_idle()
 
 

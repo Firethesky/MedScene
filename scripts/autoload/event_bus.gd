@@ -11,6 +11,7 @@ extends Node
 ##   - prescription_updated .......... M7/M8 数据
 ##   - checklist_toggled ............. M6 UI / M10 业务动作
 ##   - screen_content_changed ........ M6 UI（显示器 SubViewport）
+##   - round_reset ................... M8 流程导演（一轮结束/复位）
 
 ## 流程步骤发生迁移时发射（M8 接入）
 ## step: Director.Step 枚举值
@@ -50,6 +51,15 @@ signal checklist_toggled(index: int, checked: bool)
 ## 显示器屏幕内容需要刷新（M6 接入）
 ## content_id: 由 M6 定义的内容标识
 signal screen_content_changed(content_id: StringName)
+
+## 一轮流程结束或被 reset() 中断（M8 接入）
+##
+## 所有持有「本轮状态」的模块必须在这里把自己还原：清单清空、屏幕复位、
+## 患者移除、药盒回柜。Director 不持有任何节点引用，清理只能由各模块自己做。
+##
+## 为什么不让 Director 挨个调 reset：那样 Director 就得认识 HUD、MonitorDisplay、
+## PatientActor、DrugStaging 四个节点，12 个模块互相直连的老路又回来了。
+signal round_reset()
 
 
 func _ready() -> void:

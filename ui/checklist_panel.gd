@@ -34,6 +34,7 @@ func _ready() -> void:
 	visible = false
 	($Body/Header/Close as Button).pressed.connect(close)
 	EventBus.checklist_toggled.connect(_on_checklist_toggled)
+	EventBus.round_reset.connect(_on_round_reset)
 
 
 # ------------------------------------------------------------------ 数据接口
@@ -103,6 +104,18 @@ func _animate_tick(tick: Label) -> void:
 
 func _on_checklist_toggled(index: int, checked: bool) -> void:
 	set_checked(index, checked)
+
+
+## 一轮结束（T8.4）：清空条目、清空勾选、关掉面板。
+## 顺序要紧：先 close 释放 UI 锁，再清数据 ——
+## 反过来会在清数据的过程中留着一个「已勾满」的面板被玩家看到。
+func _on_round_reset() -> void:
+	close()
+	_items_data.clear()
+	_checked.clear()
+	_clear_rows()
+	_patient.text = "—"
+	_update_counter()
 
 
 # ---------------------------------------------------------------------- 行

@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M7 数据与内容定义 —— 已完成**；M1–M6 已完成 |
+| 当前阶段 | **M8 流程导演 —— 已完成**；M1–M7 已完成 |
 
 ---
 
@@ -61,8 +61,9 @@ MedScene/
 4. **交互统一**：所有 3D 物件继承 `Interactable`，「对准 + 提示 + 按 F」，无例外。
 5. **鼠标模式**：默认光标可见；按住右键环顾，松开即恢复（决策 A）。
 6. **全程等待玩家操作**，不设自动计时推进；5 分钟靠讲解撑起来。
-7. **GDScript 全程静态类型注解**（未声明类型按 Error 处理）。
-8. **范围以 `REQUIREMENTS.md` §6 为准**——想「顺手加一点」时先回去读那一节。
+7. **流程只走 `Director.request()`**：任何模块都不写 `current_step`，也不自己判断「现在该做什么」。
+8. **GDScript 全程静态类型注解**（未声明类型按 Error 处理）。
+9. **范围以 `REQUIREMENTS.md` §6 为准**——想「顺手加一点」时先回去读那一节。
 
 ---
 
@@ -77,6 +78,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --path . res://dev/dev_m2.tscn    # M2 灰盒自检（1–6 切视角，P 截图）
 "$GODOT" --path . res://dev/dev_m5.tscn    # M5 交互自检（1–5 对准物件，F 执行，6 转身）
 "$GODOT" --path . res://dev/dev_m6.tscn    # M6 UI 自检（1 处方，2 勾选，Tab 清单，I 药品信息）
+"$GODOT" --path . res://dev/dev_m8.tscn    # M8 流程自检（F 推进 8 步，R 复位，走完自动循环）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -280,3 +282,37 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `dev/tools/build_data.gd` | 数据生成器（`Array[Drug]` 序列化格式手写易错） |
 | `dev/tools/verify_m7.gd` | 31 项断言 |
 | `docs/DATA.md` | 数据契约、数据流、录入内容、生成器注意事项 |
+
+---
+
+## M8 验收结果（流程导演）
+
+| 验收项 | 结果 |
+|---|---|
+| 用占位逻辑按 F 顺序推进 8 步并回到第 1 步 | ✅ 两轮各 8 步逐条断言，第 8 步后经 `loop_delay` 回到 1/8 待机 |
+| 任意时刻 `reset()` 后四项状态还原 | ✅ 药盒 3/3 回柜、清单 0/0、患者移除、屏幕回「等待患者」 |
+| 第二轮与第一轮完全一致 | ✅ 8 字段快照逐项相等（步骤/清单/勾选/患者可见性/患者坐标/在柜药盒/屏幕/待机标志） |
+| 循环间隔中复位不产生「幽灵推进」 | ✅ 复位后等 2 倍间隔时长，仍停在待机 |
+| 连按 F 不重复推进 | ✅ 同一帧两次 F 只取走一盒 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m8.gd`（66 项断言）
+>
+> 设计说明见 `docs/FLOW.md`。两个关键决定：**「回到第 1 步」= 回到 `IDLE`**
+> （步骤条 1/8 就是待机；只有回到待机，第二轮起点才和第一轮一致）、
+> **清理绑在「进入待机」上而不是「交付完成」上**（让复位与正常循环共用一条代码路径）。
+> 另有一处框架修正：`Interactor.refresh()` 在目标未变时会跳过提示重播，占位物件换了动作文案后 HUD 不更新，已补。
+
+**M8 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/autoload/director.gd` | 8 步 `FLOW` 迁移表、`request()` 裁决、enter/exit 钩子、`reset()`、延迟循环、幽灵推进防护 |
+| `scripts/autoload/event_bus.gd` | 新增 `round_reset` 信号（本轮状态清理的唯一广播点） |
+| `ui/hud.gd` | 改为订阅 `prescription_updated` 渲染清单，处方只留一条数据通道 |
+| `ui/checklist_panel.gd` / `ui/monitor_screen.gd` | 订阅 `round_reset` 清空本轮状态 |
+| `scripts/interaction/interactor.gd` | `refresh()` 补提示重播 |
+| `dev/dev_m8.tscn` / `.gd` | 验收场景：跟随相机的占位交互物 + 占位患者 + 3 个占位药盒 |
+| `dev/tools/verify_m8.gd` | 66 项确定性断言，走真实 F 链路 |
+| `docs/FLOW.md` | 迁移表、动作契约、复位语义、循环决策、三个坑 |
+
+> `dev_m6.gd` 里「直接写 `current_step`」的临时实现已按计划删除，改用 `Director.jump_to()`。

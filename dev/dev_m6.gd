@@ -76,12 +76,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ------------------------------------------------------------------ 演示动作
 
-## 模拟 M10 的「扫描处方」：清单就位 + 显示器刷新 + 步骤推进
+## 模拟 M10 的「扫描处方」：清单就位 + 显示器刷新 + 步骤推进。
+## M8 起步骤迁移只能走 Director：jump_to 是给验收场景的调试入口，
+## 它仍会跑完整的 enter 钩子，所以清单与屏幕由 Director 广播、这里不再手动发信号。
 func show_prescription() -> void:
 	_checked = 0
-	_hud.set_prescription_resource(_rx)
-	EventBus.screen_content_changed.emit(&"prescription")
-	_set_step(Director.Step.SCAN_RX)
+	Director.jump_to(Director.Step.PICK_DRUGS, "dev_m6 · 显示处方")
 
 
 func check_next() -> void:
@@ -90,25 +90,19 @@ func check_next() -> void:
 	if _checked >= total:
 		EventBus.toast.emit("清单已全部勾选")
 		return
-	# 走 M10 将来的真实路径：发信号，由面板自己改状态
+	# 走 M10 将来的真实路径：发信号，由面板自己改状态。
+	# 勾满最后一项时 Director 会自己推进到 PLACE_ON_SCANNER，这里不再写步骤。
 	EventBus.checklist_toggled.emit(_checked, true)
 	_checked += 1
-	if _checked == total:
-		_set_step(Director.Step.PLACE_ON_SCANNER)
 
 
 func checkout() -> void:
-	EventBus.screen_content_changed.emit(&"checkout")
-	_set_step(Director.Step.CHECKOUT_SCAN)
+	Director.jump_to(Director.Step.DELIVER, "dev_m6 · 出库")
 
 
 func reset_all() -> void:
 	_checked = 0
-	_hud.call("get_checklist").call("close")
-	_hud.call("get_drug_info").call("close")
-	_hud.set_prescription_resource(_rx)
-	EventBus.screen_content_changed.emit(&"idle")
-	_set_step(Director.Step.IDLE)
+	Director.reset()
 
 
 func open_drug_info(index: int) -> void:
@@ -119,13 +113,6 @@ func open_drug_info(index: int) -> void:
 		return
 	var di: Node = _hud.call("get_drug_info")
 	di.call("show_item", String(item["name"]), String(item["spec"]))
-
-
-## M8 落地前，直接写 current_step 并广播信号。
-## M8 之后这里要换成 Director 的迁移接口 —— 这是本文件唯一一处「临时实现」。
-func _set_step(step: int) -> void:
-	Director.current_step = step
-	EventBus.step_changed.emit(step, {})
 
 
 # ---------------------------------------------------------------------- 截图

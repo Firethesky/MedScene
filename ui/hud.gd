@@ -33,6 +33,11 @@ func _ready() -> void:
 	EventBus.toast.connect(show_toast)
 	EventBus.step_blocked.connect(show_toast)
 	EventBus.step_changed.connect(_on_step_changed)
+	# M8：处方只有一条数据通道 —— Director 广播 prescription_updated，
+	# HUD 负责渲染清单，显示器自己订阅同一个信号。
+	# 这样 Director 不需要认识 HUD，M10 也不需要「先渲染再广播」地重复调用。
+	EventBus.prescription_updated.connect(_on_prescription_updated)
+	EventBus.round_reset.connect(_on_round_reset)
 	_toggle_btn.pressed.connect(toggle_checklist)
 	_checklist.row_clicked.connect(_on_row_clicked)
 	_on_step_changed(Director.current_step, {})
@@ -62,19 +67,38 @@ func toggle_checklist() -> void:
 
 
 func set_prescription(patient: String, items: Array[Dictionary]) -> void:
-	_checklist.set_prescription(patient, items)
+	_apply_prescription(patient, items)
 	EventBus.prescription_updated.emit({"patient": patient, "items": items})
 
 
-## 数据驱动入口（M7）：直接从 Prescription Resource 渲染。
+## 数据驱动入口（M7/M8）：直接从 Prescription Resource 渲染。
 ## 改 .tres 里的药名，界面随之变化、不需要碰代码 —— 这是 M7 验收的核心。
-## 与上面的 set_prescription 并存：前者给 M10 的临时场景用，后者是正式路径。
+##
+## M8 起它只负责「广播」，渲染由 _on_prescription_updated 统一完成：
+## 一个入口两条路径（直接渲染 + 订阅渲染）迟早会渲染两次或漏一次。
 func set_prescription_resource(rx: Prescription) -> void:
 	if rx == null:
 		EventBus.toast.emit("处方数据为空")
 		return
-	_checklist.set_prescription(rx.patient_id, rx.to_items())
 	EventBus.prescription_updated.emit(rx)
+
+
+func _on_prescription_updated(payload: Variant) -> void:
+	# 两种载荷都收：Prescription 是正式路径，Dictionary 是 set_prescription 的
+	# 低层通道（它已经自己渲染过，这里不能再渲染一次，否则行会被重建两遍）
+	if payload is Prescription:
+		var rx := payload as Prescription
+		_apply_prescription(rx.patient_id, rx.to_items())
+
+
+func _apply_prescription(patient: String, items: Array[Dictionary]) -> void:
+	_checklist.set_prescription(patient, items)
+
+
+## 一轮结束：药品信息面板持有的是上一轮的药名，必须关掉。
+## 清单自己订阅 round_reset 清理，这里不重复处理。
+func _on_round_reset() -> void:
+	_drug_info.close()
 
 
 func get_checklist() -> ChecklistPanel:

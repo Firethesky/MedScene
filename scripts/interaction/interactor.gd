@@ -42,8 +42,17 @@ func _physics_process(_delta: float) -> void:
 
 ## 立刻重算一次目标，不等下一个物理帧。
 ## 验收脚本与「执行后目标失效」的即时刷新都走这里。
+##
+## 目标没变时也要重播一次提示（M8 补）：同一个物件可以在不同步骤显示不同动作
+## （占位交互物就是这种形态），而 _set_target 在 t == _target 时会直接返回，
+## 结果是 HUD 一直停在旧文案上 —— 看起来像「提示不跟着流程走」。
 func refresh() -> void:
-	_set_target(_probe())
+	var t: Interactable = _probe()
+	if t == _target:
+		if t != null and is_instance_valid(t):
+			EventBus.prompt_show.emit(t.get_prompt())
+		return
+	_set_target(t)
 
 
 ## 当前对准的物件，无则 null。M6/M10 与验收脚本读取。

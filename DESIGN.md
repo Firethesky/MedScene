@@ -5,7 +5,7 @@
 | 文档版本 | v1.1 |
 | 日期 | 2026-10-19 |
 | 对应需求 | `REQUIREMENTS.md` v1.0 |
-| 状态 | M1–M7 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`）；M8/M9 可并行开工 |
+| 状态 | M1–M8 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`、M8 `FLOW.md`）；M9/M10 可并行开工 |
 | 工时基线 | 55.5 h 计划 + 4.5 h 缓冲 = 60 h |
 | 目标硬件 | RTX 3050 Ti Laptop（4 GB VRAM），目标 1080p 60 fps |
 
@@ -571,10 +571,17 @@ Godot 4 的 LightmapGI 只作用于静态几何，患者是动态物体，拿不
 
 **下一步**：
 
-1. **M8（4 h）**：`Director` 迁移表 + 每步钩子 + `reset()` 全状态复位。
-   目前 `Director` 仍是空壳（只有枚举与 `reset()` 桩），M5 的步骤门禁、M6 的步骤条、
-   M7 的数据都已就位，M8 落地后三处自动串起来；`dev_m6.gd` 里「直接写 `current_step`」的临时实现届时删掉。
-2. **M9（3 h）**：患者静态模型与滑入滑出。只依赖 M2 的锚点与 M8 的步骤信号，可与 M8 并行。
-3. **M10（8 h）**：8 个业务动作。数据侧已备好：`cabinet_slot` 查锚点、`to_items()` 填清单、
-   `prescription_updated` 刷屏幕，M10 只需要往 `on_interact` 里填流程。
-4. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。
+1. **M9（3 h）**：患者静态模型与滑入滑出。只依赖 M2 的锚点与 M8 的步骤信号
+   （订阅 `step_changed`、发 `patient_arrived`），可与 M10 并行。
+2. **M10（8 h）**：8 个业务动作。数据侧已备好：`cabinet_slot` 查锚点、`to_items()` 填清单、
+   `prescription_updated` 刷屏幕；流程侧已备好：`request()` 裁决 + `FLOW.accept` 定义
+   「哪件事做完这一步才算结束」，M10 只需要往 `on_interact` 里填动作。
+3. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。
+
+**M8 实施中确认的三处修正**（详见 `docs/FLOW.md` §3.1/§7/§8）：
+
+1. **「接单」与「扫描」拆成两步**：`SCAN_RX` 必须是驻留状态，否则步骤条会跳过 3/8。
+2. **「回到第 1 步」= 回到 `IDLE`**：`IDLE` 是步骤条的 1/8，且只有回到待机，
+   第二轮起点才与第一轮完全一致（验收项「两轮一致」的直接要求）。
+3. **`Interactor.refresh()` 在目标未变时也要重播提示**：占位物件在不同步骤显示不同动作，
+   原实现在 `t == _target` 时直接返回，HUD 会停在旧文案上。
