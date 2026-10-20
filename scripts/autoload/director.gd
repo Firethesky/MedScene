@@ -103,7 +103,10 @@ const DEFAULT_RX_PATH := "res://resources/data/rx_demo.tres"
 
 ## 交付完成后的循环间隔（秒），T8.5 的「间隔可调」就是这一项。
 ## 留这段时间给患者滑出与讲解收尾；调成 0 就是立刻开始下一轮。
-const LOOP_DELAY := 2.5
+##
+## M11 校准：2.5 → 3.0。约束是 **必须大于 PatientStage.slide_out_time（1.5 s）**，
+## 否则患者还没走出画面，下一轮已经开始叫号 —— 验收里有一条断言专门盯这个。
+const LOOP_DELAY := 3.0
 
 ## 当前步骤
 var current_step: Step = Step.IDLE

@@ -70,6 +70,31 @@ const CAB_ROW_Y: Array[float] = [0.325, 0.80, 1.30, 1.815]
 ## 精细格位所在行索引（中间行）
 const FINE_ROW := 2
 
+## 磨砂柜门差异表（M11 · T11.2）
+##
+## 9 扇门完全一致是「复制粘贴」最明显的来源。差异不能靠随机：
+## 随机会让每次重建都长得不一样，截图无法对比，验收也无法断言。
+## 所以写成确定性的表，每扇门声明自己的明度档、分缝数、是否装标签牌、把手在哪一侧。
+##   tone   磨砂玻璃明度档 0/1/2
+##   split  1 = 整扇，2 = 对开两扇
+##   label  是否装标签牌（药名卡槽）
+##   handle 把手侧：-1 靠左内沿，1 靠右内沿
+##
+## **刻意不做「半开门」**：第一版做了两扇 6–8° 半开的门，结果在透明材质下
+## 门内是一块纯黑的空格，读起来是「这扇门掉了」而不是「门没关严」。
+## 没有柜内细节支撑时，半开是负资产 —— 需求 3.2 也只要「封闭或磨砂」。
+const DOOR_VARIANTS: Array[Dictionary] = [
+	{"row": 0, "col": 0, "tone": 1, "split": 2, "label": false, "handle": -1},
+	{"row": 0, "col": 1, "tone": 0, "split": 1, "label": true, "handle": 1},
+	{"row": 0, "col": 2, "tone": 2, "split": 1, "label": false, "handle": -1},
+	{"row": 1, "col": 0, "tone": 2, "split": 1, "label": false, "handle": 1},
+	{"row": 1, "col": 1, "tone": 1, "split": 2, "label": false, "handle": -1},
+	{"row": 1, "col": 2, "tone": 0, "split": 1, "label": true, "handle": 1},
+	{"row": 3, "col": 0, "tone": 0, "split": 1, "label": true, "handle": -1},
+	{"row": 3, "col": 1, "tone": 2, "split": 1, "label": false, "handle": 1},
+	{"row": 3, "col": 2, "tone": 1, "split": 2, "label": false, "handle": -1},
+]
+
 ## 患者
 const PATIENT_STOP_X := 0.25
 const PATIENT_STOP_Z := -2.55
@@ -85,9 +110,11 @@ func _initialize() -> void:
 	main.name = "Main"
 
 	_build_shell(main)
+	_build_backdrop(main)
 	_build_workbench(main)
 	_build_cabinet(main)
 	_build_equipment(main)
+	_build_desk_props(main)
 	_build_anchors(main)
 	_build_camera_rig(main)
 	_build_interaction(main)
@@ -171,6 +198,101 @@ func _build_partition(parent: Node3D) -> void:
 		Vector3(0, SILL_TOP - 0.03, sill_center_z), _mat("desk", Color(0.50, 0.49, 0.48)))
 
 
+# ------------------------------------------------------- 窗口外的走廊暗示（M11）
+
+## T11.1 的背景纵深。
+##
+## 改造前窗口外是 3.85 m 处的一面纯色墙：患者站在它前面，人像「浮」在背景上；
+## DOF 也没有远景层可以虚化，远近关系全靠明度猜。
+##
+## 这里的做法是**先压暗、再分层**：
+##   1. 整面背墙压暗一档（0.52 vs 房间的 0.70）。远处的墙本来就该比近处暗 ——
+##      第一版只加了灯没压暗，结果走廊比室内还亮，窗口读起来像一块发光灯箱。
+##   2. 墙裙做到 1.05 m 并配深色压条。窗口在坐姿视点下只露出 y≈0.75 以上，
+##      墙裙必须做到这个高度才看得见，否则「横向分层」等于没做。
+##   3. 门 + 灯箱 + 公告栏 —— 纵深、第二个光源、窗口右半边的落点。
+##
+## 全部不做碰撞：玩家不会走过去，交互射线也只查第 3 层。
+func _build_backdrop(root: Node3D) -> void:
+	var bg := Node3D.new()
+	bg.name = "Backdrop"
+	root.add_child(bg)
+
+	var z_mid := (ROOM_Z_MIN + PART_Z) * 0.5
+	var z_span := PART_Z - ROOM_Z_MIN
+
+	# 走廊背墙：贴在 WallFront 前面 1 cm，整面压暗
+	_box(bg, "CorridorWall", Vector3(5.94, 2.98, 0.020),
+		Vector3(0.0, 1.49, -3.575), _mat("corridor_wall", Color(0.52, 0.57, 0.63)), false)
+
+	# 墙裙 + 压条：窗口下沿以上 1.05 m
+	_box(bg, "Wainscot", Vector3(5.90, 1.05, 0.030),
+		Vector3(0.0, 0.525, -3.552), _mat("wainscot", Color(0.38, 0.43, 0.49)), false)
+	_box(bg, "ChairRail", Vector3(5.90, 0.035, 0.035),
+		Vector3(0.0, 1.06, -3.548), _mat("chair_rail", Color(0.26, 0.30, 0.35)), false)
+
+	# 走廊地面：比主地面深一档，给窗口下沿一条水平明度断线
+	_box(bg, "CorridorFloor", Vector3(2.9, 0.006, z_span - 0.30),
+		Vector3(0.10, 0.004, z_mid - 0.10), _mat("corridor_floor", Color(0.24, 0.26, 0.30)), false)
+
+	# 门：门套 + 门板 + 观察窗 + 把手
+	var door_x := -1.78
+	_box(bg, "DoorJamb", Vector3(1.08, 2.16, 0.055),
+		Vector3(door_x, 1.08, -3.530), _mat("door_jamb", Color(0.24, 0.28, 0.33)), false)
+	_box(bg, "DoorLeaf", Vector3(0.94, 2.06, 0.030),
+		Vector3(door_x, 1.03, -3.518), _mat("corridor_door", Color(0.46, 0.51, 0.57)), false)
+	_box(bg, "DoorVision", Vector3(0.34, 0.62, 0.008),
+		Vector3(door_x, 1.66, -3.500), _mat("frosted_c", Color(0.88, 0.91, 0.94, 0.88), 0.35, true), false)
+	_box(bg, "DoorHandle", Vector3(0.030, 0.16, 0.030),
+		Vector3(door_x + 0.42, 1.02, -3.496), _mat("door_handle", Color(0.62, 0.65, 0.69), 0.4), false)
+
+	# 门头灯箱：走廊的第二个光源，也是唯一一处「有字」的地方
+	_box(bg, "LightBox", Vector3(1.02, 0.30, 0.060),
+		Vector3(door_x, 2.33, -3.520),
+		_mat("lightbox", Color(0.95, 0.96, 0.97), 0.5, false, Color(1.0, 0.96, 0.90) * 0.92), false)
+	var sign_label := Label3D.new()
+	sign_label.name = "LightBoxText"
+	sign_label.text = "西药房"
+	sign_label.font = _cjk_font()
+	sign_label.font_size = 72
+	sign_label.pixel_size = 0.0030
+	sign_label.modulate = Color(0.18, 0.24, 0.32)
+	sign_label.outline_size = 0
+	bg.add_child(sign_label)
+	sign_label.position = Vector3(door_x, 2.33, -3.487)
+
+	# 公告栏：窗口右半边的内容。之前那里是一片空白墙，视线没有落点
+	var board_x := 1.52
+	_box(bg, "NoticeFrame", Vector3(1.02, 0.74, 0.020),
+		Vector3(board_x, 1.58, -3.545), _mat("notice_frame", Color(0.28, 0.32, 0.37)), false)
+	_box(bg, "NoticeBoard", Vector3(0.94, 0.66, 0.020),
+		Vector3(board_x, 1.58, -3.530), _mat("notice_board", Color(0.82, 0.84, 0.86)), false)
+	var paper_m := _mat("notice_paper", Color(0.96, 0.96, 0.94))
+	var paper_spots: Array[Vector3] = [
+		Vector3(board_x - 0.28, 1.68, -3.516),
+		Vector3(board_x - 0.05, 1.66, -3.516),
+		Vector3(board_x + 0.26, 1.70, -3.516),
+		Vector3(board_x + 0.20, 1.44, -3.516),
+	]
+	for i in paper_spots.size():
+		var p := _box(bg, "NoticePaper_%d" % (i + 1), Vector3(0.20, 0.26, 0.004),
+			paper_spots[i], paper_m, false)
+		p.rotation_degrees.z = [-3.0, 2.0, -1.5, 3.5][i]
+
+	# 走廊吊顶灯带：给远景一个自上而下的光，患者的轮廓才有背光可依
+	_box(bg, "CorridorStrip", Vector3(1.90, 0.020, 0.14),
+		Vector3(0.10, 2.93, z_mid + 0.05),
+		_mat("corridor_strip", Color(0.96, 0.97, 1.0), 0.4, false, Color(1.0, 0.95, 0.88) * 2.0), false)
+
+
+## 中文标签用的字体。SystemFont 指向系统字体，不打包 CJK 字体文件 ——
+## 与 M6 的 UI 主题同一个取舍（省 ~10 MB，观感无差异）。
+func _cjk_font() -> SystemFont:
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "sans-serif"])
+	return f
+
+
 # -------------------------------------------------------------------- 工作台
 
 func _build_workbench(root: Node3D) -> void:
@@ -232,7 +354,6 @@ func _build_cabinet(root: Node3D) -> void:
 
 
 func _build_cabinet_slots(cab: Node3D) -> void:
-	var frosted := _mat("frosted", Color(0.82, 0.87, 0.92, 0.88), 0.35, true)
 	var inner := _mat("slot_inner", Color(0.09, 0.10, 0.12))
 	var led := _mat("led", Color(1.0, 0.93, 0.80), 0.4, false, Color(1.0, 0.88, 0.68) * 3.0)
 	var plate := _mat("label_plate", Color(0.90, 0.92, 0.94), 0.7)
@@ -256,14 +377,80 @@ func _build_cabinet_slots(cab: Node3D) -> void:
 		_box(slot, "LedStrip", Vector3(0.78, 0.012, 0.02),
 			Vector3(cx, fine_y + 0.21, CAB_FRONT_Z + 0.03), led, false)
 
-	# 磨砂柜门
-	var closed_rows: Array[float] = [CAB_ROW_Y[0], CAB_ROW_Y[1], CAB_ROW_Y[3]]
-	var closed_h: Array[float] = [0.38, 0.42, 0.44]
-	for r in closed_rows.size():
-		for i in CAB_COL_X.size():
-			var cx: float = CAB_COL_X[i]
-			_box(cab, "Door_%d_%d" % [r, i], Vector3(0.84, closed_h[r], 0.02),
-				Vector3(cx, closed_rows[r], CAB_FRONT_Z - 0.002), frosted, false)
+	_build_cabinet_doors(cab)
+
+
+## 磨砂柜门（M11 · T11.2）：9 扇门不再长得一样。
+##
+## 四个改动，按收益从大到小：
+##   1. **门做成一深一浅两层**：深色门梃（leaf）+ 略小的磨砂玻璃嵌板（glass）。
+##      之前是一整块磨砂板，四条边被筒灯打亮，整柜看起来是九个白画框；
+##      现在亮边属于深色门梃，磨砂只出现在嵌板里 —— 这才是药房柜门的样子。
+##   2. **明度分三档**。同一批玻璃不可能完全一致，明度差 0.06 就够打破复制感。
+##   3. **分缝**：9 扇里 3 扇做对开，中缝把「整齐的九宫格」打散。
+##   4. **把手与标签牌**：近看有可读细节，而不是一张贴图重复九次。
+func _build_cabinet_doors(cab: Node3D) -> void:
+	const DOOR_W := 0.84
+	const DOOR_T := 0.018
+	## 门板中心 z。柜体前沿 CAB_FRONT_Z，门略微内凹
+	const DOOR_Z := CAB_FRONT_Z - 0.002
+	## 每行门高：行距 0.50，门比格位矮一点，留出横向缝隙
+	const ROW_H := {0: 0.38, 1: 0.42, 3: 0.44}
+
+	var leaf_m := _mat("door_leaf", Color(0.30, 0.34, 0.40), 0.6)
+	var reveal_m := _mat("door_reveal", Color(0.10, 0.12, 0.15), 0.9)
+	var tones: Array[StandardMaterial3D] = [
+		_mat("frosted_a", Color(0.80, 0.86, 0.92, 0.88), 0.35, true),
+		_mat("frosted_b", Color(0.68, 0.75, 0.83, 0.88), 0.35, true),
+		_mat("frosted_c", Color(0.88, 0.91, 0.94, 0.88), 0.35, true),
+	]
+	var handle_m := _mat("door_handle", Color(0.62, 0.65, 0.69), 0.4)
+	var holder_m := _mat("label_holder", Color(0.93, 0.95, 0.97), 0.6)
+
+	for v: Dictionary in DOOR_VARIANTS:
+		var r: int = int(v["row"])
+		var col: int = int(v["col"])
+		var cx: float = CAB_COL_X[col]
+		var cy: float = CAB_ROW_Y[r]
+		var h: float = float(ROW_H[r])
+		var glass_m: StandardMaterial3D = tones[int(v["tone"]) % tones.size()]
+		var split: int = int(v["split"])
+		var tag := "%d_%d" % [r, col]
+
+		# 格缝：比门大 3 cm 的近黑底板，让相邻两扇门之间有一道暗缝
+		_box(cab, "DoorGap_" + tag, Vector3(0.90, h + 0.03, 0.010),
+			Vector3(cx, cy, CAB_FRONT_Z + 0.012), reveal_m, false)
+
+		# 整扇门 = 一个面板；对开 = 两块 0.405 的面板，中缝 0.03
+		# 类型化数组不能用三元表达式赋值（右值是未类型化的 Array），必须显式 append
+		var panel_x: Array[float] = []
+		if split == 1:
+			panel_x.append(cx)
+		else:
+			panel_x.append(cx - 0.2175)
+			panel_x.append(cx + 0.2175)
+		var panel_w: float = DOOR_W if split == 1 else 0.405
+
+		for pi in panel_x.size():
+			var px: float = panel_x[pi]
+			# 门梃（深色）
+			_box(cab, "DoorLeaf_%s_%d" % [tag, pi], Vector3(panel_w, h - 0.012, DOOR_T),
+				Vector3(px, cy, DOOR_Z), leaf_m, false)
+			# 磨砂嵌板：比门梃小一圈，贴在门梃前面 1 mm
+			_box(cab, "DoorGlass_%s_%d" % [tag, pi],
+				Vector3(panel_w - 0.075, h - 0.075, 0.006),
+				Vector3(px, cy, DOOR_Z - 0.012), glass_m, false)
+
+			# 把手：单扇门按表定侧；对开门各自贴中缝
+			var side: int = int(v["handle"]) if split == 1 else (1 if pi == 0 else -1)
+			var hx: float = px + float(side) * (panel_w * 0.5 - 0.048)
+			_box(cab, "DoorHandle_%s_%d" % [tag, pi], Vector3(0.014, 0.10, 0.014),
+				Vector3(hx, cy - 0.07, DOOR_Z - 0.020), handle_m, false)
+
+		# 标签牌（药名卡槽）：只有部分门有 —— 全都有就又回到「整齐划一」
+		if bool(v["label"]):
+			_box(cab, "DoorLabel_" + tag, Vector3(0.20, 0.045, 0.008),
+				Vector3(cx - 0.16, cy + h * 0.30, DOOR_Z - 0.018), holder_m, false)
 
 
 # -------------------------------------------------------------------- 台面设备
@@ -340,6 +527,77 @@ func _build_equipment(root: Node3D) -> void:
 	disp.position = Vector3(mon_x, DESK_TOP + 0.365, mon_z + 0.0215)
 	disp.rotation_degrees = Vector3(-8, 0, 0)
 	eq.add_child(disp)
+
+
+# ---------------------------------------------------------------- 台面道具（M11）
+
+## T11.2 的「台面密度」。
+##
+## 3.2 m 宽的台面原来只有 5 件设备，第一人称俯视时像一张模型展示台。
+## 道具的作用不是好看，是**尺度参照**：有键盘才有「这是一个人的工位」的判断，
+## 有笔和处方盘才有「这双手刚刚在这里工作过」的痕迹。
+##
+## 全部无碰撞、不进交互层 —— 它们不承担任何交互，只承担密度。
+## 位置刻意避开三个交互物（暂存区 / 扫描区 / 交付区）的视线通道。
+func _build_desk_props(root: Node3D) -> void:
+	var props := Node3D.new()
+	props.name = "DeskProps"
+	root.add_child(props)
+
+	var dark := _mat("prop_dark", Color(0.16, 0.18, 0.21), 0.55)
+	var mid := _mat("prop_mid", Color(0.30, 0.34, 0.39), 0.65)
+	var light := _mat("prop_light", Color(0.62, 0.66, 0.70), 0.7)
+	var paper := _mat("prop_paper", Color(0.94, 0.94, 0.91), 0.92)
+	var board := _mat("prop_board", Color(0.70, 0.64, 0.50), 0.8)
+
+	# 键盘 + 鼠标垫 + 鼠标：正对座位，是「工位」最直接的信号。
+	# 键区拆成主键区 + 数字键区两块，中间留缝 —— 一整块浅色板在俯视下
+	# 读不出「键盘」，只读得出「一块板」
+	_box(props, "Keyboard", Vector3(0.40, 0.012, 0.13),
+		Vector3(-0.30, DESK_TOP + 0.006, -0.58), dark, false)
+	_box(props, "KeyboardKeys", Vector3(0.24, 0.005, 0.10),
+		Vector3(-0.34, DESK_TOP + 0.013, -0.585), mid, false)
+	_box(props, "KeyboardNumpad", Vector3(0.07, 0.005, 0.10),
+		Vector3(-0.155, DESK_TOP + 0.013, -0.585), mid, false)
+	_box(props, "MousePad", Vector3(0.20, 0.003, 0.16),
+		Vector3(0.06, DESK_TOP + 0.002, -0.54), _mat("prop_pad", Color(0.22, 0.26, 0.31), 0.85), false)
+	_box(props, "Mouse", Vector3(0.055, 0.022, 0.095),
+		Vector3(0.06, DESK_TOP + 0.013, -0.545), dark, false)
+
+	# 处方盘：一叠待处理处方，压在左侧
+	_box(props, "RxTray", Vector3(0.24, 0.030, 0.32),
+		Vector3(-1.32, DESK_TOP + 0.015, -0.62), mid, false)
+	for i in 3:
+		var sheet := _box(props, "RxSheet_%d" % (i + 1), Vector3(0.21, 0.004, 0.29),
+			Vector3(-1.32 + 0.006 * i, DESK_TOP + 0.034 + 0.005 * i, -0.62), paper, false)
+		sheet.rotation_degrees.y = [-2.5, 1.5, -1.0][i]
+
+	# 笔筒 + 两支笔
+	_cyl(props, "PenCup", 0.036, 0.10, Vector3(-1.16, DESK_TOP + 0.050, -0.28), mid)
+	for i in 2:
+		var pen := _cyl(props, "Pen_%d" % (i + 1), 0.006, 0.15,
+			Vector3(-1.16 + 0.014 * (i * 2 - 1), DESK_TOP + 0.115, -0.28 + 0.010 * i),
+			dark if i == 0 else _mat("prop_pen_red", Color(0.62, 0.30, 0.28), 0.6))
+		pen.rotation_degrees = Vector3(6.0 * (i * 2 - 1), 0.0, 5.0 * (i * 2 - 1))
+
+	# 台面上随手放的笔
+	var loose := _box(props, "LoosePen", Vector3(0.006, 0.006, 0.14),
+		Vector3(0.18, DESK_TOP + 0.006, -0.44), dark, false)
+	loose.rotation_degrees.y = 24.0
+
+	# 药篮：右侧唯一的物件，顺便把「待发药品」这个概念落在台面上
+	_box(props, "DrugBasket", Vector3(0.26, 0.11, 0.20),
+		Vector3(1.30, DESK_TOP + 0.055, -0.50), light, false)
+	_box(props, "DrugBasketRim", Vector3(0.28, 0.012, 0.22),
+		Vector3(1.30, DESK_TOP + 0.112, -0.50), mid, false)
+
+	# 处方夹（含纸与夹子）：压住窗口台面与工作台之间的空档
+	_box(props, "Clipboard", Vector3(0.22, 0.008, 0.30),
+		Vector3(0.40, DESK_TOP + 0.004, -0.78), board, false)
+	_box(props, "ClipboardPaper", Vector3(0.19, 0.003, 0.27),
+		Vector3(0.40, DESK_TOP + 0.009, -0.79), paper, false)
+	_box(props, "ClipboardClip", Vector3(0.06, 0.012, 0.030),
+		Vector3(0.40, DESK_TOP + 0.014, -0.925), mid, false)
 
 
 # ---------------------------------------------------------------------- 锚点
@@ -460,6 +718,7 @@ func _build_lighting(root: Node3D) -> void:
 	_build_downlights(rig)
 	_build_cabinet_led(rig)
 	_build_patient_fill(rig)
+	_build_corridor_light(rig)
 
 
 func _build_environment(parent: Node3D) -> void:
@@ -574,6 +833,28 @@ func _build_patient_fill(parent: Node3D) -> void:
 	parent.add_child(amb)
 
 
+# --------------------------------------------------- 走廊光（M11 · T11.1）
+
+## 走廊顶光（M11 · T11.1）。
+##
+## 患者在 2.8 m 外、正对着补光，如果没有顶光，他的头顶和肩线是平的 ——
+## 一个纯色剪影贴在墙上，看起来就是「贴图」。走廊吊顶灯带从上方压下来，
+## 头顶与肩膀出现一条亮边，人像才有体积。
+##
+## 只加一盏，且不投影：远景的阴影在 DOF 之后看不见，白付一遍 shadow pass。
+## 第一版还加了一盏「墙面洗光」，结果走廊比室内还亮，窗口变成一块发光灯箱 ——
+## 远处的墙本来就该比近处暗，光靠压暗背墙就够了。
+func _build_corridor_light(parent: Node3D) -> void:
+	var strip := OmniLight3D.new()
+	strip.name = "CorridorStripLight"
+	strip.position = Vector3(0.10, 2.72, -2.50)
+	strip.omni_range = 3.4
+	strip.light_energy = 0.32
+	strip.light_color = Color(1.0, 0.95, 0.88)
+	strip.shadow_enabled = false
+	parent.add_child(strip)
+
+
 # -------------------------------------------------------------------- helpers
 
 ## 建一个盒体。collide = true 时返回 StaticBody3D（含 MeshInstance3D + CollisionShape3D），
@@ -607,6 +888,28 @@ func _box(parent: Node3D, node_name: String, size: Vector3, center: Vector3,
 		cs.shape = shape
 		holder.add_child(cs)
 
+	return holder
+
+
+## 圆柱体（笔筒 / 笔）。与 _box 同理：只建视觉，不建碰撞 ——
+## 台面道具不参与交互，加碰撞只会让 M2 的碰撞统计变得难读。
+func _cyl(parent: Node3D, node_name: String, radius: float, height: float,
+		center: Vector3, material: Material) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = node_name
+	holder.position = center
+	parent.add_child(holder)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Mesh"
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 16
+	mi.mesh = mesh
+	mi.material_override = material
+	holder.add_child(mi)
 	return holder
 
 

@@ -17,8 +17,10 @@ const ACTOR_PATH := "res://scenes/patient_actor.tscn"
 
 ## 滑入 / 滑出时长（秒）。M11 的节奏校准就调这两项：
 ## 8 步纯操作只有 60–90 s，5 分钟靠讲解撑，滑入太短会让讲解来不及接话。
-@export var slide_in_time := 1.4
-@export var slide_out_time := 1.2
+## 1.4 → 1.8：患者从画面边缘走到窗口前，1.4 s 走 2.05 m 偏快（约 1.5 m/s），
+## 1.8 s 落在 1.1 m/s，接近真实步速，也给「他来了」留出半句话的时间。
+@export var slide_in_time := 1.8
+@export var slide_out_time := 1.5
 
 ## 朝向（度）。180 = 正对药师；再转 16° 让身体略侧，
 ## 相机看到的是 3/4 侧面而不是正面 —— 配合「不建面部」，这是成本最低的规避方式。

@@ -62,6 +62,11 @@ func _on_take(_node: Node) -> void:
 	# 否则射线仍会命中它并弹出「现在不需要取药」的提示
 	enabled = false
 	collision_layer = 0
+	# M11：离柜时轻微放大再回弹。静止的盒子直接起飞会像「被擦掉」，
+	# 有一个 0.2 s 的形变，视线才跟得上。缩放与位置是两条独立通道，不冲突。
+	var pop := create_tween()
+	pop.tween_property(self, "scale", Vector3.ONE * 1.12, 0.10).set_ease(Tween.EASE_OUT)
+	pop.tween_property(self, "scale", Vector3.ONE, 0.12).set_ease(Tween.EASE_IN)
 	_tween = DrugFlight.fly(self, staging_pos, PICK_ARC, flight_time)
 	EventBus.checklist_toggled.emit(index, true)
 

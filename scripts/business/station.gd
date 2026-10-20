@@ -24,11 +24,15 @@ const DELIVER_ARC := 0.24
 
 ## 三个时长都做成变量：验收要把它们压到几十毫秒（headless 下 delta 走得慢），
 ## M11 的节奏校准也要调它们。写死成 const 会逼着改代码。
-@export var pick_time := 0.45
-@export var place_time := 0.32
-@export var deliver_time := 0.55
+##
+## M11 校准（T11.4）：取药 0.45→0.55、归位 0.32→0.40、交付 0.55→0.70、闪光 0.42→0.50。
+## 依据不是「好看」，是讲解节奏 —— 每次动作的动画要能盖住一句话的开头，
+## 太短则讲解被打断，太长则演示者要等画面。
+@export var pick_time := 0.55
+@export var place_time := 0.40
+@export var deliver_time := 0.70
 ## 扫描灯带闪一下的时长
-@export var flash_time := 0.42
+@export var flash_time := 0.50
 
 var _main: Node3D
 var _boxes: Array[DrugBox] = []
@@ -147,6 +151,9 @@ func _rebuild_boxes() -> void:
 		add_child(b)
 		# 盒底贴着层板：锚点给的是层板高度，盒子的原点在几何中心
 		b.global_position = _slot_pos(d.cabinet_slot) + Vector3(0.0, DrugBox.SIZE.y * 0.5, 0.0)
+		# M11：离柜时在格位口打一圈扩散环。绑定盒子本身而不是步骤信号 ——
+		# 取药是逐盒发生的，用步骤信号只能响一次
+		b.interacted.connect(_on_box_taken.bind(b))
 		_boxes.append(b)
 
 
@@ -169,12 +176,14 @@ func _on_step_changed(step: int, _payload: Dictionary) -> void:
 			# 占锁就转不了身，而取药恰恰要转身面向药柜。
 			EventBus.panel_requested.emit(&"checklist", true, true)
 			_flash_beam()          # 扫描处方完成
+			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0), PulseRing.DEFAULT_COLOR, 0.10, 0.40, 0.55)
 		Director.Step.PLACE_ON_SCANNER:
 			EventBus.panel_requested.emit(&"checklist", false, true)
 		Director.Step.CHECKOUT_SCAN:
 			_arrange_on_scan_area()
 		Director.Step.DELIVER:
 			_flash_beam()          # 扫描出库完成
+			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0), Color(0.86, 0.94, 1.0), 0.10, 0.44, 0.55)
 		_:
 			pass
 
@@ -215,6 +224,37 @@ func _flash_beam() -> void:
 		flash_time * 0.65)
 
 
+# --------------------------------------------- 反馈（M11 · T11.3，无音效）
+
+## 药盒离柜：在格位口打一圈扩散环。
+##
+## 绑在盒子自己的 interacted 信号上，而不是步骤信号 ——
+## 取药是**逐盒**发生的，用步骤信号只能响一次，第 2、3 盒会静默。
+##
+## 环要**立在柜面前**：药柜是竖着的，水平环从平视角度看只有一条线；
+## 位置还要往房间方向挪 10 cm，否则环长大会穿进层板与柜侧板，只剩一牙月牙。
+func _on_box_taken(_id: StringName, box: DrugBox) -> void:
+	if not is_instance_valid(box):
+		return
+	_pulse(box.global_position + Vector3(0.0, 0.0, -0.10), PulseRing.DEFAULT_COLOR,
+		0.05, 0.24, 0.42, Vector3(0.0, 0.0, -1.0))
+
+
+## 扩散环的统一入口。颜色与尺度集中在 Station，调用点只写「哪里响」。
+func _pulse(pos: Vector3, color: Color, start: float, end: float, dur: float,
+		normal: Vector3 = Vector3.ZERO) -> void:
+	PulseRing.spawn(self, pos, color, start, end, dur, normal)
+
+
+## 当前存活的扩散环数量（验收用：确认反馈真的产生了，且会自己消失）
+func pulse_count() -> int:
+	var n := 0
+	for c in get_children():
+		if c is PulseRing:
+			n += 1
+	return n
+
+
 # --------------------------------------------- 药品动作（T10.3 / T10.5 / T10.7）
 
 ## 放入扫描区：药品从暂存区飞到扫描区并排好（T10.5 的「归位与排列」）
@@ -227,11 +267,19 @@ func _arrange_on_scan_area() -> void:
 			continue
 		b.move_to(base + _row_offset(i, n, 0.14), PLACE_ARC, place_time)
 
+	# 落位之后再响一次：飞行途中打环会被盒子挡住，落定那一刻才看得清
+	var gen := _gen
+	await get_tree().create_timer(place_time + 0.05).timeout
+	if gen != _gen:
+		return
+	_pulse(base + Vector3(0.0, 0.01, 0.0), PulseRing.DEFAULT_COLOR, 0.08, 0.26, 0.45)
+
 
 ## 交付：药品飞向窗口，患者同时滑出（M9 订阅 step_leaving 做那一半）
 func _deliver() -> void:
 	var base: Vector3 = _anchor("DeliveryArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
 	var n := _boxes.size()
+	_pulse(base + Vector3(0.0, 0.01, 0.0), Color(0.70, 0.92, 0.78), 0.12, 0.36, 0.60)
 	for i in n:
 		var b: DrugBox = _boxes[i]
 		if not is_instance_valid(b):

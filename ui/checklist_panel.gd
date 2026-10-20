@@ -94,6 +94,7 @@ func set_checked(index: int, checked: bool, animate: bool = true) -> void:
 	_rows[index].theme_type_variation = "RowChecked" if checked else "Row"
 	if animate and checked:
 		_animate_tick(tick)
+		_flash_row(_rows[index])
 	_update_counter()
 
 
@@ -107,6 +108,16 @@ func _animate_tick(tick: Label) -> void:
 	tw.set_parallel(true)
 	tw.tween_property(tick, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(tick, "modulate", Color.WHITE, 0.22)
+
+
+## 整行提亮再回落（M11 · T11.3）。
+##
+## 只有勾号在动是不够的：玩家此刻正转身看着药柜，清单在画面边角，
+## 22 px 的勾号动画根本抓不住余光。整行闪一次，才知道「刚才那盒药记上了」。
+func _flash_row(row: PanelContainer) -> void:
+	row.modulate = Color(1.30, 1.30, 1.30, 1.0)
+	var tw := create_tween()
+	tw.tween_property(row, "modulate", Color.WHITE, 0.38)
 
 
 func _on_checklist_toggled(index: int, checked: bool) -> void:

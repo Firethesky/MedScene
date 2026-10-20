@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M10 业务动作 —— 已完成**；M1–M9 已完成 |
+| 当前阶段 | **M11 视觉打磨与节奏 —— 已完成**；M1–M10 已完成，M12（性能/导出/彩排）待开工 |
 
 ---
 
@@ -26,6 +26,7 @@ MedScene/
 │   ├── interaction/           M5 交互框架（Interactable / Interactor）
 │   ├── actor/                 M9 患者（PatientActor 演员 / PatientStage 调度）
 │   ├── business/              M10 业务动作（Station 控制器 / StepProxy / DrugBox / DrugFlight）
+│   ├── fx/                    M11 一次性反馈（PulseRing 扩散环）
 │   └── camera/                M4 视角与输入
 ├── ui/                        M6 HUD、处方清单、药品信息、显示器屏幕
 ├── assets/
@@ -392,3 +393,39 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `docs/ACTION.md` | 动作表、代理设计、药盒与飞行、防重入三层、四个坑 |
 
 > `dev_m8.gd` 里的占位药盒已删除，改调真实药盒的 `execute()`；M8 只保留「跟随相机的 FlowProxy」这一个替身。
+
+---
+
+## M11 验收结果（视觉打磨与节奏）
+
+| 验收项 | 结果 |
+|---|---|
+| 患者面部在 1 m 距离下不被审视出问题 | ✅ 三层保障：2.84 m 站位 + 无面部几何（机器判据）+ 景深 0.09（患者落在过渡带 51%）；交互物 1.10–1.48 m 零虚化 |
+| 药柜近看不露复制痕迹 | ✅ 12 块门板（9 格含 3 组对开）、玻璃三档明度、每块都有把手、3 个标签牌、无半开门 |
+| 交互反馈强化（无音效） | ✅ 取药/落位/交付三处扩散环 + 药盒弹跳 1.11 + 清单行提亮 1.22 |
+| 单轮流程时长落在 4.5–5.5 min | ✅ 自动动画 7.55 s + 讲解停留表 → 4 min 50 s（表在 `docs/POLISH.md` §5.3） |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m11.gd`（59 项断言）
+>
+> 方案与数值推导见 `docs/POLISH.md`。三个关键决定：**景深 amount 从 0.14 降到 0.09**
+> （拉大只会用背景可读性换面部不可读性）、**放弃半开门**（无柜内细节时读作「门掉了」）、
+> **走廊先压暗再补光**（第一版只补光，窗口变成一块发光灯箱）。
+> 另有两处结构性修正：台面密度与窗口外纵深原本挂在 `docs/ART.md` §7 的遗留项，
+> 因与景深方案是同一件事，一并放进 M11。
+
+**M11 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `dev/tools/build_scene.gd` | 新增 `_build_backdrop`（走廊纵深 10 件）、`_build_cabinet_doors`（12 块差异门）、`_build_desk_props`（16 件道具）、`_build_corridor_light` |
+| `resources/camera/camera_attributes.tres` | 景深 2.05 / 1.55 / 0.09（含距离推导） |
+| `scripts/fx/pulse_ring.gd` | 一次性扩散环：UNSHADED 自发光、可指定朝向、生命周期自管 |
+| `scripts/business/station.gd` | 三处打环 + `pulse_count()`；时长 0.55/0.40/0.70/0.50 |
+| `scripts/business/drug_box.gd` | 离柜放大回弹 |
+| `scripts/actor/patient_actor.gd` | 衣着件（领/襟/翻领/口袋/袖口）、头发补全、围巾、肤色压暗 |
+| `scripts/actor/patient_stage.gd` | 滑入 1.8 s / 滑出 1.5 s |
+| `scripts/autoload/director.gd` | `loop_delay` 3.0（硬约束：必须 > 滑出时长） |
+| `ui/checklist_panel.gd` | 勾选时整行提亮 |
+| `dev/dev_m11.tscn` / `.gd` | 验收场景：V 景深对比、1/2/3 变体、A/D 转向、7 张截图 |
+| `dev/tools/verify_m11.gd` | 59 项断言（观感项全部换成可量化替代判据） |
+| `docs/POLISH.md` | 景深推导、门的三层结构、反馈设计、节奏表、五个坑 |
