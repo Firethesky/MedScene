@@ -1,0 +1,60 @@
+class_name StepProxy
+extends Interactable
+## 步骤代理（M10 · T10.1–T10.7）
+##
+## 一个物件在不同步骤做不同的事 —— 扫描仪先扫处方、后扫出库，
+## 但「对准 + 提示 + 按 F」的契约必须完全一致（需求 8：所有 3D 交互无例外）。
+## 所以不给扫描仪挂两个碰撞体（那样射线会命中不可用的那个，按 F 只弹 toast），
+## 而是让**一个**代理持有「步骤 → 动作」的表，按当前步骤查表。
+##
+## 为什么不是每个物件一个脚本：8 个动作里有 5 个只是「提交一个动作名」。
+## 写成 5 个文件只会让「这一步到底做什么」散落在五处；表放在 station.gd 里，一眼看完。
+
+## step:int -> StringName，交给 Director.request() 的动作名
+var actions: Dictionary = {}
+## step:int -> String，HUD 上「按 F · xxx」的后半句
+var prompts: Dictionary = {}
+
+## 高亮作用在**设备本身的材质**上，而不是代理体自己的面片 ——
+## 代理体是不可见的，让它自己发光等于没有反馈。观众该看到「扫描仪在亮」，
+## 而不是「扫描仪上贴了张会亮的纸」。
+var glow_material: StandardMaterial3D
+
+## 基准亮度。station 按步骤设置（待机时叫号面板亮、叫过之后暗），
+## 扫描时用 Tween 打上去形成闪光。
+##
+## 用 setter 而不是直接暴露字段：Tween 写的是这个属性，
+## 而材质是否立刻跟着变取决于「此刻有没有被对准」——
+## 没对准时没有 _process 在写材质，必须由 setter 补上。
+var base_energy := 0.0:
+	set(v):
+		base_energy = v
+		if glow_material != null and not _highlighted:
+			glow_material.emission_energy_multiplier = v
+
+
+func _extra_available() -> bool:
+	return actions.has(int(Director.current_step))
+
+
+## 当前步骤用不到这个物件时，只显示物件名，**不显示「按 F」** ——
+## 让人以为能按、按下去却弹「现在不需要」，比直接不提示更糟。
+func get_prompt() -> String:
+	var step: int = int(Director.current_step)
+	if prompts.has(step):
+		return "按 F · %s" % String(prompts[step])
+	return prompt_text
+
+
+func _on_interact() -> void:
+	var step: int = int(Director.current_step)
+	if actions.has(step):
+		Director.request(actions[step])
+
+
+## 覆盖基类的脉冲实现：基类改的是代理体自己的材质，这里改的是设备材质。
+## 脉冲叠在基准亮度上，脉冲归零时设备回到基准值，而不是全黑。
+func _apply_energy(e: float) -> void:
+	if glow_material == null:
+		return
+	glow_material.emission_energy_multiplier = base_energy + e

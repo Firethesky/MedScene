@@ -140,8 +140,13 @@ func _check_sight_lines() -> void:
 
 func _check_collision() -> void:
 	var static_count := _count_type(_scene, "StaticBody3D")
-	var shape_count := _count_type(_scene, "CollisionShape3D")
-	print("[碰撞] StaticBody3D %d 个 / CollisionShape3D %d 个" % [static_count, shape_count])
+	# 只数「挂在 StaticBody3D 下」的形状。
+	# M10 起场景里还有交互代理与药盒（Area3D + CollisionShape3D），
+	# 全部形状一起数会把它们算成「多出来的形状」—— 这条断言的意图是
+	# 「每个静态碰撞体都有形状」，不是「场景里没有别的形状」。
+	var shape_count := _count_static_shapes(_scene)
+	print("[碰撞] StaticBody3D %d 个 / 其下的 CollisionShape3D %d 个"
+		% [static_count, shape_count])
 	if static_count < 20:
 		_fail += 1
 		print("  ✗ 静态碰撞体数量异常偏少，静态几何可能未挂碰撞")
@@ -154,4 +159,14 @@ func _count_type(n: Node, t: String) -> int:
 	var c := 1 if n.is_class(t) else 0
 	for ch in n.get_children():
 		c += _count_type(ch, t)
+	return c
+
+
+## 只统计父节点是 StaticBody3D 的 CollisionShape3D
+func _count_static_shapes(n: Node) -> int:
+	var c := 0
+	if n is CollisionShape3D and n.get_parent() is StaticBody3D:
+		c += 1
+	for ch in n.get_children():
+		c += _count_static_shapes(ch)
 	return c

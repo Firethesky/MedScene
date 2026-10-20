@@ -78,6 +78,14 @@ signal round_reset()
 ## 每帧重启淡入动画，提示会闪。
 signal patient_offscreen_changed(active: bool, side: int)
 
+## 请求开关某个 UI 面板（M10 接入）
+## panel: &"checklist" / &"drug_info"
+## passive: true = 只显示、不占 UI 锁 —— 环顾仍然可用
+##
+## 取药步要用被动模式：清单要看得见（观众得看到逐项打勾），
+## 但玩家同时得能转身面向药柜。占锁就转不了身，两个需求直接打架。
+signal panel_requested(panel: StringName, open: bool, passive: bool)
+
 
 func _ready() -> void:
 	# Autoload 节点不应被子节点树的变化影响，保持在根节点下即可。

@@ -1,0 +1,314 @@
+extends Node3D
+## 药房工位业务动作（M10 · T10.1–T10.8）
+##
+## 职责边界只有一条：**它做动作，不做判断**。
+## 「现在该做什么」是 Director 的事；这里只负责「按 F 之后世界里发生什么」。
+## 一旦这条边界模糊（比如在某个回调里顺手改 current_step），M8 的迁移表就形同虚设。
+##
+## 它建三类东西：
+##   1. 5 个交互代理（叫号面板 / 处方单 / 扫描仪 / 扫描区 / 交付区）——
+##      「对准 + 提示 + 按 F」的契约全部由 Interactable 保证，这里只填「哪一步做什么」；
+##   2. 按 .tres 处方生成的药盒，摆在 cabinet_slot 指向的格位（数据驱动，不写死坐标）；
+##   3. 设备反馈：叫号面板亮度、扫描仪灯带闪光、扫描区里的药品排列。
+##
+## 为什么交互代理是「不可见碰撞体 + 让设备本身发光」而不是贴一块青色面片：
+## 代理体不可见，让它自己发光等于没有反馈；把高亮作用到设备材质上，
+## 观众看到的是「扫描仪在亮」，而不是「扫描仪上贴了张会亮的纸」。
+
+## 处方单放在交付区左侧 0.6 m 的窗台上 —— 用偏移量而不是新锚点，
+## 免得多一个需要和 SPACE.md 同步维护的坐标常量
+const RX_PAPER_OFFSET := Vector3(-0.60, 0.012, 0.0)
+
+const PLACE_ARC := 0.16
+const DELIVER_ARC := 0.24
+
+## 三个时长都做成变量：验收要把它们压到几十毫秒（headless 下 delta 走得慢），
+## M11 的节奏校准也要调它们。写死成 const 会逼着改代码。
+@export var pick_time := 0.45
+@export var place_time := 0.32
+@export var deliver_time := 0.55
+## 扫描灯带闪一下的时长
+@export var flash_time := 0.42
+
+var _main: Node3D
+var _boxes: Array[DrugBox] = []
+
+var _call_proxy: StepProxy
+var _beam_proxy: StepProxy
+var _rx_mat: StandardMaterial3D
+
+## 重建代数：交付飞行的收尾协程只在「期间没有重建过」时才销毁药盒，
+## 否则会把下一轮刚建出来的盒子删掉
+var _gen := 0
+
+
+func _ready() -> void:
+	_main = get_parent() as Node3D
+	if _main == null:
+		push_error("[M10] Station 必须挂在 Main 下")
+		return
+
+	_build_rx_paper()
+	_build_proxies()
+	_rebuild_boxes()
+
+	EventBus.step_changed.connect(_on_step_changed)
+	EventBus.step_leaving.connect(_on_step_leaving)
+	EventBus.round_reset.connect(_on_round_reset)
+	_update_equipment(int(Director.current_step))
+
+
+# ------------------------------------------------------------------ 交互代理
+
+func _build_proxies() -> void:
+	# 叫号面板：待机步才可交互
+	_call_proxy = _proxy("CallPanelHit", _anchor("CallPanel") + Vector3(0.0, 0.05, 0.0),
+		Vector3(0.26, 0.20, 0.24), _glow("Equipment/CallPanelButton/Mesh"), "叫号面板",
+		{Director.Step.IDLE: &"call"},
+		{Director.Step.IDLE: "叫号"})
+
+	# 处方单：患者就位后接单
+	_proxy("RxPaperHit", _anchor("DeliveryArea") + RX_PAPER_OFFSET + Vector3(0.0, 0.03, 0.0),
+		Vector3(0.20, 0.10, 0.15), _rx_mat, "处方单",
+		{Director.Step.PATIENT_ARRIVE: &"receive_rx"},
+		{Director.Step.PATIENT_ARRIVE: "接单"})
+
+	# 扫描仪：一个物件、两个步骤、两个动作
+	_beam_proxy = _proxy("ScannerHit", _anchor("Scanner"), Vector3(0.38, 0.24, 0.30),
+		_glow("Equipment/ScannerBeam/Mesh"), "扫描仪",
+		{Director.Step.SCAN_RX: &"scan_rx", Director.Step.CHECKOUT_SCAN: &"checkout"},
+		{Director.Step.SCAN_RX: "扫描处方", Director.Step.CHECKOUT_SCAN: "扫描出库"})
+
+	# 扫描区：清单勾满后（进入 PLACE_ON_SCANNER）才可交互
+	_proxy("ScanAreaHit", _anchor("ScanArea") + Vector3(0.0, 0.04, 0.0),
+		Vector3(0.36, 0.12, 0.28), _glow("Equipment/ScanZone/Mesh"), "扫描区",
+		{Director.Step.PLACE_ON_SCANNER: &"place_drugs"},
+		{Director.Step.PLACE_ON_SCANNER: "放入扫描区"})
+
+	# 交付区：窗口台面
+	_proxy("DeliveryHit", _anchor("DeliveryArea") + Vector3(0.0, 0.04, 0.0),
+		Vector3(0.40, 0.12, 0.26), _glow("Equipment/DeliveryZone/Mesh"), "交付区",
+		{Director.Step.DELIVER: &"deliver"},
+		{Director.Step.DELIVER: "交付"})
+
+
+func _proxy(n: String, pos: Vector3, size: Vector3, glow: StandardMaterial3D,
+		label: String, actions: Dictionary, prompts: Dictionary) -> StepProxy:
+	var p := StepProxy.new()
+	p.name = n
+	p.actions = actions
+	p.prompts = prompts
+	p.prompt_text = label
+	p.blocked_text = "现在不需要操作%s" % label
+	p.highlight_energy = 0.9
+	p.glow_material = glow
+	# 基准亮度从材质现值起步：扫描区/交付区本来就是自发光的青色面，
+	# 从 0 起步会让「对准」变成「先变黑再亮」，闪一下很难看
+	p.base_energy = glow.emission_energy_multiplier if glow != null else 0.0
+
+	var cs := CollisionShape3D.new()
+	cs.name = "Hit"
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	p.add_child(cs)
+
+	add_child(p)
+	p.global_position = pos
+	return p
+
+
+# -------------------------------------------------------------------- 药盒
+
+func _rebuild_boxes() -> void:
+	_gen += 1
+	for b in _boxes:
+		if is_instance_valid(b):
+			b.kill_flight()
+			b.queue_free()
+	_boxes.clear()
+
+	var rx: Prescription = Director.prescription
+	if rx == null:
+		push_error("[M10] 处方为空，药盒无法生成")
+		return
+
+	for i in rx.drugs.size():
+		var d: Drug = rx.drugs[i]
+		if d == null:
+			continue
+		var b := DrugBox.new()
+		b.name = "DrugBox_%d" % (i + 1)
+		b.setup(d, i)
+		# 暂存区按序号排开：三盒飞到同一个点会完全重叠，
+		# 远看是一坨白方块，近看是 z-fighting
+		b.staging_pos = _anchor("DrugStaging") + _row_offset(i, rx.drugs.size(), 0.14)
+		b.flight_time = pick_time
+		add_child(b)
+		# 盒底贴着层板：锚点给的是层板高度，盒子的原点在几何中心
+		b.global_position = _slot_pos(d.cabinet_slot) + Vector3(0.0, DrugBox.SIZE.y * 0.5, 0.0)
+		_boxes.append(b)
+
+
+func _slot_pos(slot: int) -> Vector3:
+	var s: int = clampi(slot, 1, 3)
+	var m: Node3D = _main.get_node_or_null("Anchors/CabinetSlot_%d" % s) as Node3D
+	if m == null:
+		push_error("[M10] 缺少锚点 CabinetSlot_%d" % s)
+		return Vector3.ZERO
+	return m.global_position
+
+
+# ------------------------------------------------------------ 步骤钩子
+
+func _on_step_changed(step: int, _payload: Dictionary) -> void:
+	_update_equipment(step)
+	match step:
+		Director.Step.PICK_DRUGS:
+			# 取药步自动展开清单，但**被动**展开：不占 UI 锁。
+			# 占锁就转不了身，而取药恰恰要转身面向药柜。
+			EventBus.panel_requested.emit(&"checklist", true, true)
+			_flash_beam()          # 扫描处方完成
+		Director.Step.PLACE_ON_SCANNER:
+			EventBus.panel_requested.emit(&"checklist", false, true)
+		Director.Step.CHECKOUT_SCAN:
+			_arrange_on_scan_area()
+		Director.Step.DELIVER:
+			_flash_beam()          # 扫描出库完成
+		_:
+			pass
+
+
+func _on_step_leaving(step: int) -> void:
+	if step == Director.Step.DELIVER:
+		_deliver()
+
+
+func _on_round_reset() -> void:
+	_rebuild_boxes()
+	_update_equipment(int(Director.current_step))
+
+
+# ---------------------------------------------------- 设备状态（T10.1 / T10.6）
+
+func _update_equipment(step: int) -> void:
+	# 叫号面板：待机时亮（提示「可以按」），叫过之后暗下去
+	if _call_proxy != null:
+		_call_proxy.base_energy = 1.5 if step == Director.Step.IDLE else 0.25
+	if _beam_proxy != null:
+		_beam_proxy.base_energy = _beam_base(step)
+
+
+func _beam_base(step: int) -> float:
+	return 1.1 if step == Director.Step.SCAN_RX or step == Director.Step.CHECKOUT_SCAN else 0.45
+
+
+## 灯带闪一下（T10.6 的「灯光/微动画」）。
+## 驱动的是代理的 base_energy 而不是材质本身 —— 玩家此刻正对着扫描仪，
+## 高亮脉冲每帧都在写材质，直接 Tween 材质会被逐帧覆盖，闪不出来。
+func _flash_beam() -> void:
+	if _beam_proxy == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(_beam_proxy, "base_energy", 5.0, flash_time * 0.35)
+	tw.tween_property(_beam_proxy, "base_energy", _beam_base(int(Director.current_step)),
+		flash_time * 0.65)
+
+
+# --------------------------------------------- 药品动作（T10.3 / T10.5 / T10.7）
+
+## 放入扫描区：药品从暂存区飞到扫描区并排好（T10.5 的「归位与排列」）
+func _arrange_on_scan_area() -> void:
+	var base: Vector3 = _anchor("ScanArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
+	var n := _boxes.size()
+	for i in n:
+		var b: DrugBox = _boxes[i]
+		if not is_instance_valid(b):
+			continue
+		b.move_to(base + _row_offset(i, n, 0.14), PLACE_ARC, place_time)
+
+
+## 交付：药品飞向窗口，患者同时滑出（M9 订阅 step_leaving 做那一半）
+func _deliver() -> void:
+	var base: Vector3 = _anchor("DeliveryArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
+	var n := _boxes.size()
+	for i in n:
+		var b: DrugBox = _boxes[i]
+		if not is_instance_valid(b):
+			continue
+		b.move_to(base + _row_offset(i, n, 0.14), DELIVER_ARC, deliver_time)
+
+	# 飞完再销毁：交付的观感是「药被递出去」，中途消失会很怪。
+	# 用代数守卫，避免这段时间里 round_reset 重建了药盒、这里把新的删掉。
+	var gen := _gen
+	await get_tree().create_timer(deliver_time + 0.1).timeout
+	if gen != _gen:
+		return
+	for b in _boxes:
+		if is_instance_valid(b):
+			b.queue_free()
+	_boxes.clear()
+
+
+func _row_offset(i: int, n: int, spacing: float) -> Vector3:
+	return Vector3((float(i) - (float(n) - 1.0) * 0.5) * spacing, 0.0, 0.0)
+
+
+# ------------------------------------------------------------ 材质与几何
+
+## 复制设备材质再改：设备材质是共享的，直接改会把所有青色面一起点亮
+func _glow(path: String) -> StandardMaterial3D:
+	var mi: MeshInstance3D = _main.get_node_or_null(path) as MeshInstance3D
+	if mi == null:
+		push_error("[M10] 找不到设备网格 %s" % path)
+		return null
+	var src: StandardMaterial3D = mi.material_override as StandardMaterial3D
+	if src == null:
+		push_error("[M10] %s 的材质不是 StandardMaterial3D" % path)
+		return null
+	var dup: StandardMaterial3D = src.duplicate() as StandardMaterial3D
+	dup.emission_enabled = true
+	mi.material_override = dup
+	return dup
+
+
+func _build_rx_paper() -> void:
+	var paper := MeshInstance3D.new()
+	paper.name = "RxPaper"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.16, 0.004, 0.11)
+	paper.mesh = mesh
+
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.92, 0.93, 0.90)
+	m.roughness = 0.92
+	m.emission_enabled = true
+	m.emission = Color(0.10, 0.60, 0.70)
+	m.emission_energy_multiplier = 0.0
+	paper.material_override = m
+	_rx_mat = m
+
+	add_child(paper)
+	paper.global_position = _anchor("DeliveryArea") + RX_PAPER_OFFSET
+
+
+func _anchor(n: String) -> Vector3:
+	var m: Node3D = _main.get_node_or_null("Anchors/" + n) as Node3D
+	if m == null:
+		push_error("[M10] 缺少锚点 Anchors/%s" % n)
+		return Vector3.ZERO
+	return m.global_position
+
+
+# ------------------------------------------------------------------ 对外查询
+
+func drug_boxes() -> Array[DrugBox]:
+	return _boxes
+
+
+func call_proxy() -> StepProxy:
+	return _call_proxy
+
+
+func beam_proxy() -> StepProxy:
+	return _beam_proxy

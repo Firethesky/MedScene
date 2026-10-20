@@ -92,6 +92,7 @@ func _initialize() -> void:
 	_build_camera_rig(main)
 	_build_interaction(main)
 	_build_patient(main)
+	_build_station(main)
 	_build_lighting(main)
 
 	_assign_owner(main, main)
@@ -423,6 +424,20 @@ func _build_patient(root: Node3D) -> void:
 	var stage: Node3D = packed.instantiate() as Node3D
 	stage.name = "PatientStage"
 	root.add_child(stage)
+
+
+# ------------------------------------------------------------------ 工位装配
+
+func _build_station(root: Node3D) -> void:
+	# 药房工位业务动作（M10）：交互代理、药盒、设备反馈都在它内部程序化生成。
+	# 场景化之后改业务动作不用回头动 main.tscn。
+	var packed: PackedScene = load("res://scenes/station.tscn")
+	if packed == null:
+		push_error("[build] 无法加载 station.tscn")
+		return
+	var station: Node3D = packed.instantiate() as Node3D
+	station.name = "Station"
+	root.add_child(station)
 
 
 # ---------------------------------------------------------------------- 光照

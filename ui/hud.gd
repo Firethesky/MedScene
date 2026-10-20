@@ -46,6 +46,8 @@ func _ready() -> void:
 	EventBus.round_reset.connect(_on_round_reset)
 	# M9：患者不在画面里时的边缘引导
 	EventBus.patient_offscreen_changed.connect(_on_patient_offscreen)
+	# M10：流程驱动面板开关（取药步自动展开清单）
+	EventBus.panel_requested.connect(_on_panel_requested)
 	_toggle_btn.pressed.connect(toggle_checklist)
 	_checklist.row_clicked.connect(_on_row_clicked)
 	_on_step_changed(Director.current_step, {})
@@ -108,6 +110,19 @@ func _apply_prescription(patient: String, items: Array[Dictionary]) -> void:
 func _on_round_reset() -> void:
 	_drug_info.close()
 	_fade_guide(false)
+
+
+## 流程驱动的面板开关（M10）。被动模式只显示、不占 UI 锁。
+func _on_panel_requested(panel: StringName, open: bool, passive: bool) -> void:
+	match String(panel):
+		"checklist":
+			if open:
+				_checklist.open(passive)
+			else:
+				_checklist.close()
+		"drug_info":
+			if not open:
+				_drug_info.close()
 
 
 # ---------------------------------------------------------------- 边缘引导

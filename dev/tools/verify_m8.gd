@@ -38,6 +38,7 @@ var _director: Node
 var _cl: Node
 var _mon_vp: Node
 var _stage: Node
+var _station: Node
 
 var _elapsed := 0.0
 var _started := false
@@ -82,14 +83,15 @@ func _run() -> void:
 	await physics_frame
 	await physics_frame
 
+	_station = _scene.get_node_or_null("Main/Station")
 	var hud: Node = _scene.get_node_or_null("Main/HUD")
 	_cl = hud.call("get_checklist") if hud != null else null
 	_stage = _scene.get_node_or_null("Main/PatientStage")
 	var mon: Node = _scene.get_node_or_null("Main/Equipment/MonitorDisplay")
 	_mon_vp = mon.get_node_or_null("Viewport") if mon != null else null
 
-	# 占位动画压到最短：headless 下 delta 走得比真实时间慢，等 0.6 s 要耗掉大量帧
-	_scene.set("fly_time", 0.01)
+	# 动画压到最短：headless 下 delta 走得比真实时间慢
+	_station.set("pick_time", 0.01)
 	# 患者由 M9 的 PatientStage 驱动，时长在它身上
 	_stage.set("slide_in_time", 0.01)
 	_stage.set("slide_out_time", 0.01)
@@ -360,16 +362,12 @@ func _screen_status() -> String:
 	return "%s | %s" % [pl.text if pl != null else "", sl.text if sl != null else ""]
 
 
-## 药盒是否回到各自的柜位（容差 1 mm）
+## 仍在柜中的药盒数。用 is_taken 而不是比较坐标：
+## 刚取走的盒子在第一帧还停在原位，比坐标会把它算成「还在柜中」
 func _boxes_in_slots() -> int:
-	var boxes: Array = _scene.get("_boxes")
 	var n := 0
-	for i in boxes.size():
-		var slot: Node3D = _scene.get_node_or_null("Main/Anchors/CabinetSlot_%d" % (i + 1)) as Node3D
-		if slot == null:
-			continue
-		var mi: MeshInstance3D = boxes[i]
-		if mi.global_position.distance_to(slot.global_position) < 0.001:
+	for b in _station.call("drug_boxes"):
+		if is_instance_valid(b) and not bool(b.call("is_taken")):
 			n += 1
 	return n
 

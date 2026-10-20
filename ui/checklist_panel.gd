@@ -66,6 +66,13 @@ func is_complete() -> bool:
 	return not _checked.is_empty() and checked_count() == _checked.size()
 
 
+## 单行勾选态。验收要断言「取第 N 盒药 → 第 N 行打勾」，需要一个读接口
+func is_checked(index: int) -> bool:
+	if index < 0 or index >= _checked.size():
+		return false
+	return _checked[index]
+
+
 func get_item(index: int) -> Dictionary:
 	if index < 0 or index >= _items_data.size():
 		return {}
@@ -214,11 +221,14 @@ func toggle() -> void:
 		open()
 
 
-func open() -> void:
+## passive = true 时只显示、不占 UI 锁。
+## 取药步必须用被动模式：清单要看得见（逐项打勾是核心演示点），
+## 但玩家同时要能转身面向药柜 —— 占锁就转不了身。
+func open(passive: bool = false) -> void:
 	if visible:
 		return
 	visible = true
-	_hold_lock(true)
+	_hold_lock(not passive)
 
 
 func close() -> void:

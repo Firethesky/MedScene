@@ -5,7 +5,7 @@
 | 文档版本 | v1.1 |
 | 日期 | 2026-10-19 |
 | 对应需求 | `REQUIREMENTS.md` v1.0 |
-| 状态 | M1–M9 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`、M8 `FLOW.md`、M9 `PATIENT.md`）；M10 待开工 |
+| 状态 | M1–M10 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`、M8 `FLOW.md`、M9 `PATIENT.md`、M10 `ACTION.md`）；M11 待开工 |
 | 工时基线 | 55.5 h 计划 + 4.5 h 缓冲 = 60 h |
 | 目标硬件 | RTX 3050 Ti Laptop（4 GB VRAM），目标 1080p 60 fps |
 
@@ -571,11 +571,16 @@ Godot 4 的 LightmapGI 只作用于静态几何，患者是动态物体，拿不
 
 **下一步**：
 
-1. **M10（8 h）**：8 个业务动作。数据侧已备好：`cabinet_slot` 查锚点、`to_items()` 填清单、
-   `prescription_updated` 刷屏幕；流程侧已备好：`request()` 裁决 + `FLOW.accept` 定义
-   「哪件事做完这一步才算结束」；角色侧已备好：`step_leaving(DELIVER)` 触发患者滑出。
-   M10 只需要往 `on_interact` 里填动作。
+1. **M11（4 h）**：视觉打磨与节奏。可调项都已导出：`pick_time` / `place_time` / `deliver_time` /
+   `flash_time`（Station）、`slide_in_time` / `slide_out_time` / `facing_deg`（PatientStage）、
+   `loop_delay`（Director）。剩下的是台面密度、药柜复制感、患者面部弱化（`docs/ART.md` §7）。
 2. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。
+
+**M10 实施中确认的三处修正**（详见 `docs/ACTION.md` §4/§5.4/§8）：
+
+1. **一个代理持「步骤 → 动作」表**，不给扫描仪挂两个碰撞体 —— 那样射线会命中不可用的那个。
+2. **高亮作用在设备材质上**（`_apply_energy` 覆盖），代理体本身不可见，让它发光等于没有反馈。
+3. **清单在取药步被动展开**（不占 UI 锁）：占锁就转不了身，而取药要转身面向药柜。
 
 **M9 实施中确认的三处修正**（详见 `docs/PATIENT.md` §3/§4.1/§5）：
 

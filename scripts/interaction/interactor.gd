@@ -21,12 +21,15 @@ extends Node3D
 ## 交互层掩码，与 Interactable.LAYER_MASK 一致
 @export var interact_mask: int = Interactable.LAYER_MASK
 ## 防重入窗口（秒）。演示时人会紧张，连按 F 是常态 ——
-## 没有这个守卫，一步会被触发两次。T10.8 会把它扩展成完整的状态守卫。
-@export var reentry_guard: float = 0.15
+## 没有这个守卫，一步会被触发两次。M10 按 DESIGN 的 T10.8 定为 0.3 s：
+## 比 M5 的 0.15 s 更保守，代价是连点药盒时每次要间隔 0.3 s（取药动画本来就要 0.45 s）。
+@export var reentry_guard: float = 0.3
 
 var _camera: Camera3D
 var _target: Interactable
 var _last_exec_ms: int = -100000
+## 上一次广播出去的提示文案。用来判断「目标没变但文案变了」
+var _last_prompt: String = ""
 
 
 func _ready() -> void:
@@ -37,20 +40,22 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	_set_target(_probe())
+	var t: Interactable = _probe()
+	# 目标没变，但它的提示文案可能变了（M10 的 StepProxy 按步骤换文案）：
+	# 只比较「上一次广播出去的字符串」，变了才重播，不会每帧刷屏。
+	if t != null and is_instance_valid(t) and t == _target:
+		_sync_prompt(t)
+		return
+	_set_target(t)
 
 
 ## 立刻重算一次目标，不等下一个物理帧。
 ## 验收脚本与「执行后目标失效」的即时刷新都走这里。
-##
-## 目标没变时也要重播一次提示（M8 补）：同一个物件可以在不同步骤显示不同动作
-## （占位交互物就是这种形态），而 _set_target 在 t == _target 时会直接返回，
-## 结果是 HUD 一直停在旧文案上 —— 看起来像「提示不跟着流程走」。
 func refresh() -> void:
 	var t: Interactable = _probe()
 	if t == _target:
 		if t != null and is_instance_valid(t):
-			EventBus.prompt_show.emit(t.get_prompt())
+			_sync_prompt(t, true)
 		return
 	_set_target(t)
 
@@ -73,10 +78,20 @@ func _set_target(t: Interactable) -> void:
 		_target.set_highlight(false)
 	_target = t
 	if _target == null:
+		_last_prompt = ""
 		EventBus.prompt_hide.emit()
 		return
 	_target.set_highlight(true)
-	EventBus.prompt_show.emit(_target.get_prompt())
+	_sync_prompt(_target, true)
+
+
+## 文案有变化（或强制）时才广播。force 给 refresh() 用 ——
+## 验收脚本调用 refresh() 之后会立刻读提示，必须同步发出去。
+func _sync_prompt(t: Interactable, force: bool = false) -> void:
+	var p: String = t.get_prompt()
+	if force or p != _last_prompt:
+		_last_prompt = p
+		EventBus.prompt_show.emit(p)
 
 
 func _on_interact_requested() -> void:

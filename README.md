@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M9 角色演出与循环 —— 已完成**；M1–M8 已完成 |
+| 当前阶段 | **M10 业务动作 —— 已完成**；M1–M9 已完成 |
 
 ---
 
@@ -25,6 +25,7 @@ MedScene/
 │   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）
 │   ├── interaction/           M5 交互框架（Interactable / Interactor）
 │   ├── actor/                 M9 患者（PatientActor 演员 / PatientStage 调度）
+│   ├── business/              M10 业务动作（Station 控制器 / StepProxy / DrugBox / DrugFlight）
 │   └── camera/                M4 视角与输入
 ├── ui/                        M6 HUD、处方清单、药品信息、显示器屏幕
 ├── assets/
@@ -81,6 +82,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --path . res://dev/dev_m6.tscn    # M6 UI 自检（1 处方，2 勾选，Tab 清单，I 药品信息）
 "$GODOT" --path . res://dev/dev_m8.tscn    # M8 流程自检（F 推进 8 步，R 复位，走完自动循环）
 "$GODOT" --path . res://dev/dev_m9.tscn    # M9 患者自检（1/2/3 变体，4 离场，A/D 转视角看边缘提示）
+"$GODOT" --path . res://dev/dev_m10.tscn   # M10 业务自检（F 执行，G 自动演示一整轮）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -353,3 +355,40 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `docs/PATIENT.md` | 选型理由、路径与朝向、生命周期、引导判定、四个坑 |
 
 > `dev_m8.gd` 里的占位患者已删除 —— 两个患者实现会立刻开始漂移，M8 的「患者到位推进流程」改为在真实 `PatientStage` 上验。
+
+---
+
+## M10 验收结果（业务动作）
+
+| 验收项 | 结果 |
+|---|---|
+| 从叫号开始完整走完 8 步并自动循环 | ✅ 逐条断言 8 步，交付后经 `loop_delay` 回待机；清单清空、药盒回柜、患者移除 |
+| 清单随取药逐项打勾且顺序正确 | ✅ 故意先取第 2 盒 → 第 2 行打勾、第 1 行未勾；勾满 3 项由 Director 自动推进 |
+| 连按 F 不重复触发同一步骤 | ✅ 同帧两次 F 只取走一盒（三层守卫：0.3 s 输入窗口 / 步骤门禁 / 药盒自锁） |
+| 每一步都等待玩家操作，无自动超时推进 | ✅ 取药步静置 0.5 s，步骤与勾选数均不变 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m10.gd`（44 项断言）
+>
+> 方案与取舍见 `docs/ACTION.md`。三个关键决定：**一个代理持「步骤 → 动作」表**（扫描仪一物两步，挂两个碰撞体会让射线命中不可用的那个）、
+> **高亮作用在设备材质上**（代理体不可见，让它自己发光等于没有反馈）、
+> **清单被动展开**（占 UI 锁就转不了身，而取药要转身面向药柜）。
+> 另有两处修正：`move_to()` 必须先杀掉在飞的补间（否则药盒飞到扫描区又被拽回暂存区）；
+> `verify_m2` 的碰撞断言收窄到「挂在 StaticBody3D 下的形状」（Area3D 交互体不算静态碰撞）。
+
+**M10 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/business/station.gd` | 工位控制器：5 个交互代理、药盒生成、设备反馈、药品飞行、清单联动 |
+| `scripts/business/step_proxy.gd` | 步骤代理：`{步骤 → 动作}` 表 + 设备材质高亮 |
+| `scripts/business/drug_box.gd` | 药盒（Interactable 子类）：程序化方块、色条、药名、弧线飞行、取走后退出交互 |
+| `scripts/business/drug_flight.gd` | `Curve3D` 弧线飞行 |
+| `scenes/station.tscn` | 已由 `main.tscn` 实例化（`Station` 节点），`build_scene.gd` 同步 |
+| `scripts/autoload/event_bus.gd` | 新增 `panel_requested`（流程驱动面板开关） |
+| `scripts/interaction/interactor.gd` | 提示文案实时跟随（步骤变了、目标没变也要重播）；防重入窗口 0.15 → 0.3 s |
+| `ui/checklist_panel.gd` / `hud.gd` | 被动展开（不占 UI 锁）、`is_checked()` 读接口 |
+| `dev/dev_m10.tscn` / `.gd` | 验收场景：F 执行、G 自动演示、6 张截图 |
+| `dev/tools/verify_m10.gd` | 44 项确定性断言，全程走真实 F 链路 |
+| `docs/ACTION.md` | 动作表、代理设计、药盒与飞行、防重入三层、四个坑 |
+
+> `dev_m8.gd` 里的占位药盒已删除，改调真实药盒的 `execute()`；M8 只保留「跟随相机的 FlowProxy」这一个替身。
