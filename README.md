@@ -97,11 +97,17 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 |---|---|
 | 空场景 1080p ≥ 100 fps | ✅ **1537 fps 平均 / 108 fps 最低**（RTX 3050 Ti Laptop，vsync off，5 s 采样） |
 | exe 在无 Godot 环境可启动 | ✅ `MedScene.exe --headless --quit` 退出码 0，Autoload 正常，无缺资源报错 |
-| `git clone` 后可直接打开 | ✅ 仓库已初始化，LFS 规则已验证生效 |
+| `git clone` 后可直接打开 | ✅ 仓库已初始化；157 个文件入库、无二进制资产（`.git` 976 KB） |
 | 输入映射 | ✅ `interact`(F) / `look_hold`(右键) / `ui_click`(左键) / `debug_reset`(R)，**已持久化到 `project.godot` 且实测可命中** |
 | Autoload | ✅ `EventBus`、`Director` 均可访问 |
 
 > 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m1.gd`
+>
+> **⚠️ 2026-10-20 复核：本机 `git-lfs` 不在 PATH**（`git lfs` 报 `not a git command`）。
+> 本期几何全部由 `build_scene.gd` 程序化生成，`assets/` 只有 `.gitkeep`，故尚未造成损失；
+> 但 `.gitattributes` 已给 `*.png *.glb *.exr` 等挂了 `filter=lfs` —— **下一轮一旦引入外部资产，
+> `git add` 会直接失败**。引入资产前先装 git-lfs（`winget install GitHub.GitLFS`）并执行
+> `git lfs install --local`，再验证 `git lfs ls-files` 有输出。
 >
 > 首版 M1 有两个静默缺陷，已修：① `InputMap.add_action()` 不写回 `ProjectSettings`，
 > 输入动作退出进程即丢失；② `InputEventKey.new()` 默认 `device = 16`（非 -1），
