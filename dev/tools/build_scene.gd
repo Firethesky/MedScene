@@ -788,6 +788,9 @@ func _build_downlights(parent: Node3D) -> void:
 		s.light_color = Color(1.0, 0.98, 0.96)
 		s.shadow_enabled = true
 		s.shadow_blur = 1.2
+		# 注意：这里**不加分组**。add_to_group 在程序化建树 + PackedScene.pack()
+		# 的路径下不会写进 .tscn（实测 main.tscn 里没有 groups 字段），
+		# M12 的降级档改用名字前缀找这三盏灯，见 scripts/autoload/quality.gd。
 		parent.add_child(s)
 
 

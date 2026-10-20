@@ -133,6 +133,8 @@ var _checked_idx: Dictionary = {}
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	EventBus.checklist_toggled.connect(_on_checklist_toggled)
+	# M12：R 键复位。演示现场讲错一步或想重来时用，不必重启程序
+	EventBus.reset_requested.connect(reset)
 	prescription = load(DEFAULT_RX_PATH) as Prescription
 	if prescription == null:
 		push_error("[Director] 无法加载默认处方 %s" % DEFAULT_RX_PATH)

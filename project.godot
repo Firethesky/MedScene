@@ -23,6 +23,7 @@ boot_splash/show_image=false
 EventBus="*res://scripts/autoload/event_bus.gd"
 Director="*res://scripts/autoload/director.gd"
 InputRouter="*res://scripts/autoload/input_router.gd"
+Quality="*res://scripts/autoload/quality.gd"
 
 [debug]
 

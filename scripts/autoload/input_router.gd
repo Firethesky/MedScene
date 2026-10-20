@@ -46,6 +46,12 @@ func _input(event: InputEvent) -> void:
 			EventBus.interact_requested.emit()
 		return
 
+	# R 键复位（M12）。走信号而不是直接调 Director.reset()：
+	# 输入层不认识流程，它只知道「玩家按了复位」。
+	if event.is_action_pressed("debug_reset"):
+		EventBus.reset_requested.emit()
+		return
+
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:

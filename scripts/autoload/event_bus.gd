@@ -51,6 +51,13 @@ signal mouse_mode_changed(mode: int)
 ## 不关心是哪个键；将来换键或加手柄，只改 InputRouter 一处。
 signal interact_requested()
 
+## 玩家请求复位（M12 接入）。由 InputRouter 在 R 键按下时分发，Director 订阅后 reset()。
+##
+## 为什么现在才接：R 键在 M1 就写进了输入映射，但一直没人消费 ——
+## 直到 M12 写演示脚本要写「按 R 复位」才发现按下去没反应。
+## 演示现场需要这个键：讲错一步、或者想重新开始，不该重启程序。
+signal reset_requested()
+
 ## 处方数据变更（M7/M8 接入）
 signal prescription_updated(prescription)
 

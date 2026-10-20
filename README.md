@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M11 视觉打磨与节奏 —— 已完成**；M1–M10 已完成，M12（性能/导出/彩排）待开工 |
+| 当前阶段 | **M1–M12 全部完成 —— 可交付**（`build/windows/MedScene.exe` + `docs/DEMO_SCRIPT.md`） |
 
 ---
 
@@ -22,7 +22,7 @@ MedScene/
 ├── scenes/                    正式场景，入口 main.tscn
 │   └── main.tscn
 ├── scripts/
-│   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）
+│   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）、Quality（画质降级档）
 │   ├── interaction/           M5 交互框架（Interactable / Interactor）
 │   ├── actor/                 M9 患者（PatientActor 演员 / PatientStage 调度）
 │   ├── business/              M10 业务动作（Station 控制器 / StepProxy / DrugBox / DrugFlight）
@@ -429,3 +429,42 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `dev/dev_m11.tscn` / `.gd` | 验收场景：V 景深对比、1/2/3 变体、A/D 转向、7 张截图 |
 | `dev/tools/verify_m11.gd` | 59 项断言（观感项全部换成可量化替代判据） |
 | `docs/POLISH.md` | 景深推导、门的三层结构、反馈设计、节奏表、五个坑 |
+
+---
+
+## M12 验收结果（性能、导出与彩排）
+
+| 验收项 | 结果 |
+|---|---|
+| 目标机器 1080p 稳定 60 fps | ✅ 全开 202–240 fps；最重状态 4.94 ms（60 fps 预算的 30%）；draw call 峰值 133（预算 300） |
+| exe 在无开发环境的机器上首次运行无缺资源 | ✅ 104 MB 单文件（PCK 已嵌入），headless 冷启动无报错；关键运行资源全部在包内，dev/ 未混入 |
+| 连续完整演示 3 遍无卡死、无状态错乱 | ✅ 三轮 8 步全达，结束快照逐字段一致（步骤/药盒/清单/患者/扩散环） |
+| 三档降级可切换且可还原 | ✅ F1/F2/F3；关景深 −0.74 ms（17%）、低配 −1.91 ms（45%）；切回全开与初始状态完全一致 |
+
+> 复核命令：
+> ```bash
+> GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
+> RENDER="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64.exe"
+> "$RENDER" --path . res://dev/dev_m12.tscn -- --bench    # 四状态帧时间
+> "$RENDER" --path . res://dev/dev_m12.tscn -- --tiers    # 三档收益
+> "$GODOT"  --headless --path . --script res://dev/tools/verify_m12.gd   # 42 项断言
+> ```
+>
+> 数据与决策树见 `docs/PERF.md`，讲稿见 `docs/DEMO_SCRIPT.md`。
+> 三个关键发现：**降级降的是像素成本不是几何成本**（draw call 103→105）、
+> **R 键从 M1 起就没有消费方**（M12 补上，演示现场必需）、
+> **导出的 exe 跑不了 dev 场景**（官方模板关了 path override，包完整性改用搜 PCK 路径表）。
+
+**M12 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/autoload/quality.gd` | 三档画质（全开 / 关景深 / 低配），F1–F3 切换，只改开关不改数值，可原样还原 |
+| `dev/dev_m12.tscn` / `.gd` | `--bench` 四状态采样、`--tiers` 档位收益、`--rehearse` 三轮彩排、`--shot` 档位对比 |
+| `dev/tools/verify_m12.gd` | 42 项断言：资源预算、降级可还原、包完整性（PCK 路径表）、三轮快照一致、R 键复位 |
+| `scripts/autoload/event_bus.gd` | 新增 `reset_requested`（R 键 → Director.reset） |
+| `scripts/autoload/input_router.gd` / `director.gd` | R 键接线（此前只有输入映射、没有消费方） |
+| `export_presets.cfg` | `exclude_filter="dev/*"`：验收场景与截图不进交付包 |
+| `docs/PERF.md` | 四状态帧时间、三档收益、预算对照、现场决策树、局限 |
+| `docs/DEMO_SCRIPT.md` | 一页纸讲稿：时间轴、台词、三句预案、按键备忘、翻车处理 |
+| `build/windows/MedScene.exe` | 104 MB 单文件交付物（已 gitignore） |
