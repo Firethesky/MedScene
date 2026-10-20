@@ -5,7 +5,7 @@
 | 文档版本 | v1.1 |
 | 日期 | 2026-10-19 |
 | 对应需求 | `REQUIREMENTS.md` v1.0 |
-| 状态 | M1–M8 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`、M8 `FLOW.md`）；M9/M10 可并行开工 |
+| 状态 | M1–M9 已完成（M5 `INTERACTION.md`、M6 `UI.md`、M7 `DATA.md`、M8 `FLOW.md`、M9 `PATIENT.md`）；M10 待开工 |
 | 工时基线 | 55.5 h 计划 + 4.5 h 缓冲 = 60 h |
 | 目标硬件 | RTX 3050 Ti Laptop（4 GB VRAM），目标 1080p 60 fps |
 
@@ -571,12 +571,20 @@ Godot 4 的 LightmapGI 只作用于静态几何，患者是动态物体，拿不
 
 **下一步**：
 
-1. **M9（3 h）**：患者静态模型与滑入滑出。只依赖 M2 的锚点与 M8 的步骤信号
-   （订阅 `step_changed`、发 `patient_arrived`），可与 M10 并行。
-2. **M10（8 h）**：8 个业务动作。数据侧已备好：`cabinet_slot` 查锚点、`to_items()` 填清单、
+1. **M10（8 h）**：8 个业务动作。数据侧已备好：`cabinet_slot` 查锚点、`to_items()` 填清单、
    `prescription_updated` 刷屏幕；流程侧已备好：`request()` 裁决 + `FLOW.accept` 定义
-   「哪件事做完这一步才算结束」，M10 只需要往 `on_interact` 里填动作。
-3. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。
+   「哪件事做完这一步才算结束」；角色侧已备好：`step_leaving(DELIVER)` 触发患者滑出。
+   M10 只需要往 `on_interact` 里填动作。
+2. **W1 出口已达成**：灰盒里能用「按住右键环顾 + 对准 + F」操作测试物件（`dev/dev_m5.tscn`）。
+
+**M9 实施中确认的三处修正**（详见 `docs/PATIENT.md` §3/§4.1/§5）：
+
+1. **不建面部**，并把「无面部」写成验收判据（子树内不得有 `face/eye/mouth/nose` 节点）——
+   1 m 距离下，一张粗糙的脸比一张没有的脸更容易被审视。
+2. **滑出从 `step_leaving` 开始**而不是 `step_changed(IDLE)`：交付到待机之间的 `loop_delay`
+   正是留给患者走出去的，`step_changed` 要等间隔结束才发，太晚。
+3. **边缘引导用投影判定**而非横向角度阈值：玩家可能低头或抬头，角度算不出
+   「患者此刻到底在不在画面里」。
 
 **M8 实施中确认的三处修正**（详见 `docs/FLOW.md` §3.1/§7/§8）：
 

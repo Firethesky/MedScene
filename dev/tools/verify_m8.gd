@@ -37,6 +37,7 @@ var _bus: Node
 var _director: Node
 var _cl: Node
 var _mon_vp: Node
+var _stage: Node
 
 var _elapsed := 0.0
 var _started := false
@@ -83,12 +84,15 @@ func _run() -> void:
 
 	var hud: Node = _scene.get_node_or_null("Main/HUD")
 	_cl = hud.call("get_checklist") if hud != null else null
+	_stage = _scene.get_node_or_null("Main/PatientStage")
 	var mon: Node = _scene.get_node_or_null("Main/Equipment/MonitorDisplay")
 	_mon_vp = mon.get_node_or_null("Viewport") if mon != null else null
 
 	# 占位动画压到最短：headless 下 delta 走得比真实时间慢，等 0.6 s 要耗掉大量帧
-	_scene.set("slide_time", 0.01)
 	_scene.set("fly_time", 0.01)
+	# 患者由 M9 的 PatientStage 驱动，时长在它身上
+	_stage.set("slide_in_time", 0.01)
+	_stage.set("slide_out_time", 0.01)
 	_director.set("loop_delay", 0.02)
 
 	print("=== M8 验收检查 ===")
@@ -149,7 +153,7 @@ func _check_initial_state() -> void:
 	print("[初值] 启动即待机，占位物就位")
 	_expect(_step() == STEP_IDLE, "current_step = IDLE", str(_step()))
 	_expect(int(_cl.call("item_count")) == 0, "清单为空", str(_cl.call("item_count")))
-	_expect(not bool(_scene.get("_patient").get("visible")), "患者不可见")
+	_expect(not _has_patient(), "患者未生成")
 	_expect(_boxes_in_slots() == 3, "3 个药盒在柜中", str(_boxes_in_slots()))
 
 
@@ -173,13 +177,16 @@ func _check_round_trip(tag: String) -> void:
 	print("[流程] %s：按 F 推进 8 步并回到待机" % tag)
 
 	# 1 待机 → 叫号
-	await _press_f()
+	# 这一条必须在「按下那一帧」断言：滑入时长被压到 0.01 s，
+	# 只要 await 过一帧，患者就已经到位、步骤已经是 2 了。
+	await physics_frame
+	_press_f_now()
 	_expect(_step() == STEP_CALL, "F · 叫号 → 1 叫号", _step_name())
 
-	# 2 叫号 → 患者就位（占位患者滑入后自己发 patient_arrived）
-	await _wait_step(STEP_ARRIVE, 300)
+	# 2 叫号 → 患者就位（M9 的 PatientStage 滑入完成后发 patient_arrived）
+	await _wait_step(STEP_ARRIVE, 3000)
 	_expect(_step() == STEP_ARRIVE, "患者滑入完成 → 2 患者就位", _step_name())
-	_expect(bool(_scene.get("_patient").get("visible")), "占位患者已出现")
+	_expect(_has_patient(), "患者已出现")
 
 	# 3 患者就位 → 接单扫描
 	await _press_f()
@@ -210,15 +217,16 @@ func _check_round_trip(tag: String) -> void:
 	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
 
 	# 8 交付 → 延迟 → 回到第 1 步
-	await _press_f()
+	await physics_frame
+	_press_f_now()
 	_expect(bool(_director.call("is_pending")), "交付后进入循环间隔", str(_step()))
-	await _wait_step(STEP_IDLE, 600)
+	await _wait_step(STEP_IDLE, 3000)
 	_expect(_step() == STEP_IDLE, "间隔结束 → 回到 1 待机", _step_name())
 	_expect(not bool(_director.call("is_pending")), "间隔已清")
 
 	# 复位后的四项状态
 	_expect(int(_cl.call("item_count")) == 0, "清单已清空", str(_cl.call("item_count")))
-	_expect(not bool(_scene.get("_patient").get("visible")), "患者已移除")
+	_expect(not _has_patient(), "患者已移除")
 	_expect(_boxes_in_slots() == 3, "药盒全部回柜", "%d / 3" % _boxes_in_slots())
 	_expect(_screen_status().contains("等待患者"), "屏幕复位", _screen_status())
 
@@ -240,6 +248,8 @@ func _check_reset_midway() -> void:
 	await _advance_to(STEP_PICK)
 	await _press_f()
 	await _press_f()
+	# 药盒飞行靠 Tween，推进一帧再读位置，否则读到的是「还没开始飞」
+	await process_frame
 	_expect(int(_cl.call("checked_count")) == 2, "已勾 2 项", str(_cl.call("checked_count")))
 	_expect(_boxes_in_slots() == 1, "1 个药盒还在柜中", str(_boxes_in_slots()))
 
@@ -249,7 +259,7 @@ func _check_reset_midway() -> void:
 	_expect(int(_cl.call("item_count")) == 0 and int(_cl.call("checked_count")) == 0,
 		"清单清空", "%d / %d" % [int(_cl.call("checked_count")), int(_cl.call("item_count"))])
 	_expect(_boxes_in_slots() == 3, "药盒全部回柜", "%d / 3" % _boxes_in_slots())
-	_expect(not bool(_scene.get("_patient").get("visible")), "患者已移除")
+	_expect(not _has_patient(), "患者已移除")
 	_expect(_screen_status().contains("等待患者"), "屏幕复位", _screen_status())
 
 
@@ -316,12 +326,13 @@ func _advance_to(target: int) -> void:
 
 
 func _snapshot() -> Dictionary:
-	var p: Vector3 = _scene.get("_patient").get("global_position")
+	var actor: Node = _stage.call("get_current_actor")
+	var p: Vector3 = actor.global_position if actor != null else Vector3.ZERO
 	return {
 		"step": _step(),
 		"items": int(_cl.call("item_count")),
 		"checked": int(_cl.call("checked_count")),
-		"patient_visible": bool(_scene.get("_patient").get("visible")),
+		"patient_present": _has_patient(),
 		"patient_pos": str(p.snapped(Vector3(0.001, 0.001, 0.001))),
 		"boxes_in_slots": _boxes_in_slots(),
 		"screen": _screen_status(),
@@ -335,6 +346,10 @@ func _step() -> int:
 
 func _step_name() -> String:
 	return String(_director.call("step_name"))
+
+
+func _has_patient() -> bool:
+	return _stage.call("get_current_actor") != null
 
 
 func _screen_status() -> String:
@@ -363,9 +378,15 @@ func _press_f() -> void:
 	# 先等一个物理帧：步骤切换会改占位交互物的碰撞层，
 	# 层变更要到下一次物理步进才对射线生效，不等就会「按了没反应」
 	await physics_frame
+	_press_f_now()
+	await physics_frame
+
+
+## 只按下、不等待。需要在「按下那一帧」就断言状态的地方用它 ——
+## 一旦 await 过一帧，滑入 Tween 或循环定时器可能已经推进，断言看到的是下一状态。
+func _press_f_now() -> void:
 	_it.call("reset_guard")
 	_press_f_raw()
-	await physics_frame
 
 
 ## 不重置防重入窗口的裸按键 —— 同一帧连按两次用的就是它

@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/interaction/interactor.gd" id="6_trceg"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="7_a8y0u"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="8_jkv2x"]
+[ext_resource type="PackedScene" path="res://scenes/patient_stage.tscn" id="9_stage"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jbj1t"]
 albedo_color = Color(0.3, 0.33, 0.37, 1)
@@ -1098,6 +1099,8 @@ script = ExtResource("6_trceg")
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1063605224 instance=ExtResource("7_a8y0u")]
 layer = 10
 script = ExtResource("8_jkv2x")
+
+[node name="PatientStage" type="Node3D" parent="." instance=ExtResource("9_stage")]
 
 [node name="Lighting" type="Node3D" parent="." unique_id=537386727]
 

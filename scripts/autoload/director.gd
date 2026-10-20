@@ -218,6 +218,10 @@ func jump_to(step: int, reason: String = "") -> void:
 # ------------------------------------------------------------------ 迁移内核
 
 func _advance_to(next: int) -> void:
+	# 「已确认离开这一步」先于延迟广播：交付后的 loop_delay 是留给患者滑出的，
+	# 滑出必须从按下 F 的那一刻开始，而不是等间隔结束（那时已经在待机了）。
+	EventBus.step_leaving.emit(int(current_step))
+
 	# 唯一的延迟迁移：交付 → 待机。其余迁移都在按下 F 的那一帧完成。
 	var delay: float = loop_delay if next == Step.IDLE else 0.0
 	if delay <= 0.0:

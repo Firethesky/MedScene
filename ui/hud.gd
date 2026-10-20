@@ -12,9 +12,13 @@ extends CanvasLayer
 const FADE_IN := 0.12
 const FADE_OUT := 0.10
 const TOAST_HOLD := 1.6
+## 边缘引导的淡入淡出比提示慢一点：它是个「余光可见」的静态标记，不该抢注意力
+const GUIDE_FADE_IN := 0.22
+const GUIDE_FADE_OUT := 0.18
 
 @onready var _prompt: Label = $Root/Prompt
 @onready var _toast: Label = $Root/Toast
+@onready var _guidance: Label = $Root/Guidance
 @onready var _step_num: Label = $Root/StepBar/HBox/Num
 @onready var _step_name: Label = $Root/StepBar/HBox/Name
 @onready var _toggle_btn: Button = $Root/Toolbar/ChecklistBtn
@@ -23,11 +27,13 @@ const TOAST_HOLD := 1.6
 
 var _prompt_tween: Tween
 var _toast_tween: Tween
+var _guide_tween: Tween
 
 
 func _ready() -> void:
 	_prompt.modulate.a = 0.0
 	_toast.modulate.a = 0.0
+	_guidance.modulate.a = 0.0
 	EventBus.prompt_show.connect(_on_prompt_show)
 	EventBus.prompt_hide.connect(_on_prompt_hide)
 	EventBus.toast.connect(show_toast)
@@ -38,6 +44,8 @@ func _ready() -> void:
 	# 这样 Director 不需要认识 HUD，M10 也不需要「先渲染再广播」地重复调用。
 	EventBus.prescription_updated.connect(_on_prescription_updated)
 	EventBus.round_reset.connect(_on_round_reset)
+	# M9：患者不在画面里时的边缘引导
+	EventBus.patient_offscreen_changed.connect(_on_patient_offscreen)
 	_toggle_btn.pressed.connect(toggle_checklist)
 	_checklist.row_clicked.connect(_on_row_clicked)
 	_on_step_changed(Director.current_step, {})
@@ -99,6 +107,45 @@ func _apply_prescription(patient: String, items: Array[Dictionary]) -> void:
 ## 清单自己订阅 round_reset 清理，这里不重复处理。
 func _on_round_reset() -> void:
 	_drug_info.close()
+	_fade_guide(false)
+
+
+# ---------------------------------------------------------------- 边缘引导
+
+## 患者不在画面里时，在屏幕左/右边缘给一条静态提示（M9 · T9.4）。
+## 无音效（需求 6.4），无动画箭头 —— 只是一个会淡入的标签，
+## 因为演示时讲解正在说话，屏幕上不该再出现一个抢注意力的动效。
+func _on_patient_offscreen(active: bool, side: int) -> void:
+	if not active:
+		_fade_guide(false)
+		return
+	_place_guidance(side)
+	_fade_guide(true)
+
+
+func _place_guidance(side: int) -> void:
+	if side < 0:
+		_guidance.anchor_left = 0.0
+		_guidance.anchor_right = 0.0
+		_guidance.offset_left = 30.0
+		_guidance.offset_right = 250.0
+		_guidance.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_guidance.text = "◀ 患者在此"
+	else:
+		_guidance.anchor_left = 1.0
+		_guidance.anchor_right = 1.0
+		_guidance.offset_left = -250.0
+		_guidance.offset_right = -30.0
+		_guidance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_guidance.text = "患者在此 ▶"
+
+
+func _fade_guide(on: bool) -> void:
+	if _guide_tween != null and _guide_tween.is_valid():
+		_guide_tween.kill()
+	_guide_tween = create_tween()
+	_guide_tween.tween_property(_guidance, "modulate:a", 1.0 if on else 0.0,
+		GUIDE_FADE_IN if on else GUIDE_FADE_OUT)
 
 
 func get_checklist() -> ChecklistPanel:

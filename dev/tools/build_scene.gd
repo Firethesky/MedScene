@@ -91,6 +91,7 @@ func _initialize() -> void:
 	_build_anchors(main)
 	_build_camera_rig(main)
 	_build_interaction(main)
+	_build_patient(main)
 	_build_lighting(main)
 
 	_assign_owner(main, main)
@@ -408,6 +409,20 @@ func _build_interaction(root: Node3D) -> void:
 	var hud: CanvasLayer = hud_packed.instantiate() as CanvasLayer
 	hud.name = "HUD"
 	root.add_child(hud)
+
+
+# ------------------------------------------------------------------ 患者装配
+
+func _build_patient(root: Node3D) -> void:
+	# 患者调度器（M9）：只订阅 Director 的步骤信号，自己不判断流程。
+	# 与 CameraRig / HUD 同理，场景化之后改患者表现不用回头动 main.tscn。
+	var packed: PackedScene = load("res://scenes/patient_stage.tscn")
+	if packed == null:
+		push_error("[build] 无法加载 patient_stage.tscn")
+		return
+	var stage: Node3D = packed.instantiate() as Node3D
+	stage.name = "PatientStage"
+	root.add_child(stage)
 
 
 # ---------------------------------------------------------------------- 光照

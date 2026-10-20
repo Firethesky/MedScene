@@ -12,11 +12,21 @@ extends Node
 ##   - checklist_toggled ............. M6 UI / M10 业务动作
 ##   - screen_content_changed ........ M6 UI（显示器 SubViewport）
 ##   - round_reset ................... M8 流程导演（一轮结束/复位）
+##   - step_leaving .................. M8 流程导演（离开某步，早于延迟）
+##   - patient_offscreen_changed ..... M9 患者调度（边缘引导）
 
 ## 流程步骤发生迁移时发射（M8 接入）
 ## step: Director.Step 枚举值
 ## payload: Dictionary，步骤相关的附加数据，无数据时传 {}
 signal step_changed(step: int, payload: Dictionary)
+
+## 已确认离开某一步，但新步骤尚未进入（M8 提供，M9 使用）
+##
+## 与 step_changed 的区别在「交付」这一步上才看得出来：
+## 交付 → 待机之间有 loop_delay 秒的间隔，step_leaving 在按下 F 的瞬间发，
+## step_changed 要等间隔结束。需要「开始收尾动画」的模块（患者滑出）订阅前者，
+## 需要「按新步骤刷新界面」的模块订阅后者。
+signal step_leaving(step: int)
 
 ## 玩家对非当前步骤的物件按下 F（门禁式反馈，M5 接入）
 ## reason: 展示给玩家的提示文案
@@ -60,6 +70,13 @@ signal screen_content_changed(content_id: StringName)
 ## 为什么不让 Director 挨个调 reset：那样 Director 就得认识 HUD、MonitorDisplay、
 ## PatientActor、DrugStaging 四个节点，12 个模块互相直连的老路又回来了。
 signal round_reset()
+
+## 患者不在画面内时的边缘引导（M9 接入）
+## active: 是否显示；side: -1 屏幕左侧，+1 屏幕右侧
+##
+## 由 PatientStage 每帧判定后**仅在状态变化时**发射 —— 每帧发一次会让 HUD
+## 每帧重启淡入动画，提示会闪。
+signal patient_offscreen_changed(active: bool, side: int)
 
 
 func _ready() -> void:

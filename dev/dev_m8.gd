@@ -1,15 +1,17 @@
 extends Node3D
 ## M8 验收场景：流程导演（状态机）
 ##
-## 用 main.tscn 的完整场景（真 HUD、真显示器、真相机与交互器），在它上面加三样
-## **占位逻辑**，把 8 步流程真正跑起来。这三样都是「验收用的替身」，不是 M9/M10 的实现：
+## 用 main.tscn 的完整场景（真 HUD、真显示器、真相机与交互器），在它上面加两样
+## **占位逻辑**，把 8 步流程真正跑起来。这两样都是「验收用的替身」，不是 M10 的实现：
 ##
 ##   FlowProxy  —— 跟随相机的占位交互物。永远落在屏幕中心，按 F 执行当前步骤的动作。
 ##                 真实版由 M10 把交互分别挂到叫号面板 / 处方单 / 扫描仪 / 交付区上。
-##   Patient    —— 占位患者（一个方块）。从 PatientEntry 滑到 PatientStop，到位后发
-##                 patient_arrived。真实版由 M9 换成静态人物模型。
 ##   DrugBox×3  —— 占位药盒。取药时从 CabinetSlot_N 飞到 DrugStaging，round_reset 时回柜。
 ##                 真实版由 M10 按 .tres 的 cabinet_slot 摆放。
+##
+## 患者不在这里造替身：M9 的 PatientStage 已挂在 main.tscn 上，由它响应 CALL_PATIENT。
+## 这一条是刻意的 —— 两个患者实现会立刻开始漂移，而 M8 要验的「患者到位推进流程」
+## 恰恰只能在真实患者上验。
 ##
 ## 它们存在的唯一目的：证明 Director 的迁移表、enter 钩子与 reset 在**真实信号链路**上成立
 ## （InputRouter → interact_requested → Interactor → Interactable → Director → EventBus → UI）。
@@ -25,19 +27,16 @@ extends Node3D
 const SHOT_DIR := "res://dev/shots"
 const WARMUP_FRAMES := 6
 
-## 占位患者滑入时长（秒）。验收脚本会把它压到极小值 ——
-## headless 下 delta 比真实时间走得慢，等 0.6 s 要耗掉大量帧。
-var slide_time := 0.6
-## 占位药盒飞行时长（秒），同上
+## 占位药盒飞行时长（秒）。验收脚本会把它压到极小值 ——
+## headless 下 delta 比真实时间走得慢，等 0.25 s 要耗掉大量帧。
 var fly_time := 0.25
 
 @onready var _main: Node3D = $Main
 @onready var _rig: Node = $Main/CameraRig
 @onready var _interactor: Node = $Main/Interactor
+@onready var _stage: Node = $Main/PatientStage
 
 var _proxy: Interactable
-var _patient: MeshInstance3D
-var _patient_tween: Tween
 var _boxes: Array[MeshInstance3D] = []
 var _taken: Array[bool] = []
 var _box_tweens: Array[Tween] = []
@@ -45,22 +44,14 @@ var _dbg: Label
 var _rounds := 0
 
 var _entry := Vector3.ZERO
-var _stop := Vector3.ZERO
 var _staging := Vector3.ZERO
-
-## 锚点给的是「脚下」的世界坐标（Marker3D 在地面上），
-## 占位方块的原点在几何中心，所以要抬半个身高 —— M9 换真实模型时同理，
-## 模型原点在脚下就不用加这一下。
-const PATIENT_H := 1.70
 
 
 func _ready() -> void:
 	_entry = _anchor("PatientEntry")
-	_stop = _anchor("PatientStop")
 	_staging = _anchor("DrugStaging")
 
 	_build_proxy()
-	_build_patient()
 	_build_boxes()
 	_dbg = _make_debug_hud()
 
@@ -180,27 +171,8 @@ func _prompt_for(step: int) -> String:
 
 
 # -------------------------------------------------------------------- 占位患者
-
-func _build_patient() -> void:
-	_patient = _make_box("PatientPlaceholder", Vector3(0.42, PATIENT_H, 0.30),
-		Color(0.52, 0.56, 0.62))
-	_patient.global_position = _stand_pos(_entry)
-	_patient.visible = false
-
-
-func _slide_in() -> void:
-	_patient.visible = true
-	_patient.global_position = _stand_pos(_entry)
-	if _patient_tween != null and _patient_tween.is_valid():
-		_patient_tween.kill()
-	_patient_tween = create_tween()
-	_patient_tween.tween_property(_patient, "global_position", _stand_pos(_stop), slide_time) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_patient_tween.finished.connect(func() -> void:
-		# 复位打断了滑入的话，这一步已经不在 CALL_PATIENT 了，别再推进流程
-		if Director.current_step == Director.Step.CALL_PATIENT:
-			Director.request(&"patient_arrived")
-	)
+# 患者已由 M9 的 PatientStage 负责（main.tscn 上的 PatientStage 节点），
+# 这里不再保留替身 —— 见文件头的说明。
 
 
 # -------------------------------------------------------------------- 占位药盒
@@ -250,8 +222,6 @@ func _drug_count() -> int:
 # ------------------------------------------------------------------ 信号订阅
 
 func _on_step_changed(step: int, payload: Dictionary) -> void:
-	if step == Director.Step.CALL_PATIENT:
-		_slide_in()
 	_sync_proxy()
 	print("[M8] %s → %s" % [
 		String(Director.STEP_NAMES.get(int(payload.get("from", step)), "?")),
@@ -259,18 +229,14 @@ func _on_step_changed(step: int, payload: Dictionary) -> void:
 
 
 ## 一轮结束：把占位物还原到「第一轮开始前」的样子。
-## 这一段就是 M9/M10 将来要写的真实清理逻辑的缩小版。
+## 患者不归这里管 —— PatientStage 自己订阅 round_reset。
 func _on_round_reset() -> void:
-	if _patient_tween != null and _patient_tween.is_valid():
-		_patient_tween.kill()
 	# 药盒可能在飞行途中被复位（取药步按 R）：不先杀 Tween，
 	# 它会在下一帧继续往暂存区写位置，药盒就「飞回去了又自己飞走」
 	for tw in _box_tweens:
 		if tw != null and tw.is_valid():
 			tw.kill()
 	_box_tweens.clear()
-	_patient.visible = false
-	_patient.global_position = _stand_pos(_entry)
 	for i in _boxes.size():
 		_taken[i] = false
 		_boxes[i].global_position = _slot_pos(i + 1)
@@ -290,11 +256,6 @@ func _anchor(n: String) -> Vector3:
 
 func _slot_pos(slot: int) -> Vector3:
 	return _anchor("CabinetSlot_%d" % slot)
-
-
-## 地面锚点 → 方块中心
-func _stand_pos(ground: Vector3) -> Vector3:
-	return ground + Vector3(0.0, PATIENT_H * 0.5, 0.0)
 
 
 func _make_box(n: String, size: Vector3, color: Color) -> MeshInstance3D:
@@ -323,7 +284,7 @@ func _make_debug_hud() -> Label:
 	panel.color = Color(0.0, 0.0, 0.0, 0.45)
 	# 避开 HUD 左上角的步骤条（约 24..74）
 	panel.position = Vector2(20, 92)
-	panel.size = Vector2(430, 168)
+	panel.size = Vector2(430, 190)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(panel)
 
@@ -343,8 +304,19 @@ func _update_dbg() -> void:
 		+ "步骤：%d / 8 · %s\n" % [int(Director.current_step) + 1, Director.step_name()] \
 		+ "待迁移：%s\n" % ("是（循环间隔）" if Director.is_pending() else "否") \
 		+ "清单：%d / %d\n" % [int(cl.call("checked_count")), int(cl.call("item_count"))] \
-		+ "药盒在柜：%d / %d\n\n" % [_boxes.size() - _taken_count(), _boxes.size()] \
+		+ "药盒在柜：%d / %d\n" % [_boxes.size() - _taken_count(), _boxes.size()] \
+		+ "患者：%s（%d 个实例）\n\n" % [_patient_state(), int(_stage.call("actor_count"))] \
 		+ "F 执行当前步骤    R 复位    P 截图"
+
+
+func _patient_state() -> String:
+	if bool(_stage.call("is_leaving")):
+		return "离场中"
+	if bool(_stage.call("is_arrived")):
+		return "已到位"
+	if _stage.call("get_current_actor") != null:
+		return "滑入中"
+	return "无"
 
 
 # ---------------------------------------------------------------------- 截图

@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M8 流程导演 —— 已完成**；M1–M7 已完成 |
+| 当前阶段 | **M9 角色演出与循环 —— 已完成**；M1–M8 已完成 |
 
 ---
 
@@ -24,6 +24,7 @@ MedScene/
 ├── scripts/
 │   ├── autoload/              EventBus（信号总线）、Director（流程导演）、InputRouter（输入路由）
 │   ├── interaction/           M5 交互框架（Interactable / Interactor）
+│   ├── actor/                 M9 患者（PatientActor 演员 / PatientStage 调度）
 │   └── camera/                M4 视角与输入
 ├── ui/                        M6 HUD、处方清单、药品信息、显示器屏幕
 ├── assets/
@@ -79,6 +80,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 "$GODOT" --path . res://dev/dev_m5.tscn    # M5 交互自检（1–5 对准物件，F 执行，6 转身）
 "$GODOT" --path . res://dev/dev_m6.tscn    # M6 UI 自检（1 处方，2 勾选，Tab 清单，I 药品信息）
 "$GODOT" --path . res://dev/dev_m8.tscn    # M8 流程自检（F 推进 8 步，R 复位，走完自动循环）
+"$GODOT" --path . res://dev/dev_m9.tscn    # M9 患者自检（1/2/3 变体，4 离场，A/D 转视角看边缘提示）
 ```
 
 详见 `docs/ENGINE.md`。
@@ -316,3 +318,38 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `docs/FLOW.md` | 迁移表、动作契约、复位语义、循环决策、三个坑 |
 
 > `dev_m6.gd` 里「直接写 `current_step`」的临时实现已按计划删除，改用 `Director.jump_to()`。
+
+---
+
+## M9 验收结果（角色演出与循环）
+
+| 验收项 | 结果 |
+|---|---|
+| 沿固定世界路径滑入至窗口前，无骨骼动画、无姿势变化 | ✅ 起点/终点/中途点均在 `PatientEntry→PatientStop` 线段上（容差 1 mm）；子树内无 `Skeleton3D` / `AnimationPlayer` |
+| 停留期间完全静止 | ✅ 停留 0.3 s 后位置与朝向均未变 |
+| 滑出后模型与碰撞被正确移除 | ✅ 演员节点释放、场景内实例数 0、stage 引用清空 |
+| 连续 3 轮不出现模型叠加 | ✅ 逐帧记录峰值实例数 ≤ 1（不是「每轮结束看一眼」） |
+| 边缘引导 | ✅ 正对窗口不出提示；转身后提示亮起且指向左侧，HUD 文案 `◀ 患者在此`；复位即熄灭 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m9.gd`（43 项断言）
+>
+> 方案与取舍见 `docs/PATIENT.md`。三个关键决定：**不建面部**（1 m 距离下一张粗糙的脸比一张没有的脸更容易被审视）、
+> **路径是世界空间**（相机可自由环顾，屏幕边缘在那一刻没有意义）、
+> **滑出从 `step_leaving` 开始**（交付到待机之间的 `loop_delay` 正是留给患者走出去的）。
+> 另有兜底：`round_reset` 无条件清场，保证「不叠加」不依赖 `loop_delay` 与 `slide_out_time` 的大小关系。
+
+**M9 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/actor/patient_actor.gd` | 程序化低多边形人形（无面部）、3 个变体、滑入/滑出 Tween、碰撞体 |
+| `scripts/actor/patient_stage.gd` | 生命周期（步骤信号驱动）、变体轮换、生成守卫、投影式边缘引导 |
+| `scenes/patient_actor.tscn` / `patient_stage.tscn` | 已由 `main.tscn` 实例化（`PatientStage` 节点） |
+| `scripts/autoload/event_bus.gd` | 新增 `step_leaving`、`patient_offscreen_changed` |
+| `scripts/autoload/director.gd` | `_advance_to` 广播 `step_leaving`（早于 `loop_delay`） |
+| `ui/hud.tscn` / `hud.gd` | 左/右边缘引导标签，随信号淡入淡出 |
+| `dev/dev_m9.tscn` / `.gd` | 验收场景：变体、离场、转视角看引导、5 张截图 |
+| `dev/tools/verify_m9.gd` | 43 项确定性断言 |
+| `docs/PATIENT.md` | 选型理由、路径与朝向、生命周期、引导判定、四个坑 |
+
+> `dev_m8.gd` 里的占位患者已删除 —— 两个患者实现会立刻开始漂移，M8 的「患者到位推进流程」改为在真实 `PatientStage` 上验。
