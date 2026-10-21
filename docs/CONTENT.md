@@ -195,9 +195,9 @@ counsel、改 `points`、再走同一条 `to_counsel_items()` 路径，断言新
 | 交代面板按药分组渲染 | M19 | 读 `Prescription.to_counsel_items()`，字段 `{name, spec, code, source, points}` |
 | 复盘页三态（漏项 / 合规 / 灰色） | M19 | 读 `ReviewRuleSet.assessable()` / `not_covered()` / `evaluate()` |
 | `RoundRecord.counseled` 写入与求值 | M14 | `Director` 摊字典 `{"counseled": bool, ...}` → `evaluate()` |
-| 「打开即算」还是「显式确认」 | M14 + M19 | 需求未定；若取「打开即算 + 停留 1.5 s」，停留门控必须落在面板里，Director 只收结果 |
+| 「打开即算」还是「显式确认」 | M14 + M19 | **✅ 已定：打开即算 + 面板停留 1.5 s**。事实写入在 Director（`_apply_in_place` 立刻记 `counseled`），停留门控在 `CounselPanel.close()`。两者分开的理由见 `docs/REVIEW.md` §2.3 |
 | 复盘页文案进验收矩阵 | M21 | 需求 §11 第 4/5/6 条 |
-| 交代面板纳入文案红线豁免范围 | M19 | `verify_m6` 的全树扫描必须排除交代面板子树，而不是收窄到只剩两棵子树（见 §10） |
+| 交代面板纳入文案红线豁免范围 | M19 | **✅ 已落地**：`verify_m6` 改为全树扫描 + `REDLINE_EXEMPT = ["CounselPanel", "ReviewPanel"]`，按 §10 的口径，不是收窄到两个子树 |
 
 ---
 

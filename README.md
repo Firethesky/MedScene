@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M1–M12 全部完成 —— 可交付**（`build/windows/MedScene.exe` + `docs/DEMO_SCRIPT.md`） |
+| 当前阶段 | **M1–M19 全部完成**（第二轮 M13–M19 已落地；M20 音效、M21 集成验收未开工） |
 
 ---
 
@@ -103,11 +103,17 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 > 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m1.gd`
 >
-> **⚠️ 2026-10-20 复核：本机 `git-lfs` 不在 PATH**（`git lfs` 报 `not a git command`）。
-> 本期几何全部由 `build_scene.gd` 程序化生成，`assets/` 只有 `.gitkeep`，故尚未造成损失；
-> 但 `.gitattributes` 已给 `*.png *.glb *.exr` 等挂了 `filter=lfs` —— **下一轮一旦引入外部资产，
-> `git add` 会直接失败**。引入资产前先装 git-lfs（`winget install GitHub.GitLFS`）并执行
-> `git lfs install --local`，再验证 `git lfs ls-files` 有输出。
+> **✅ 2026-10-21 已处置：LFS 规则收敛。**
+> `.gitattributes` 只保留「单个几十 MB 起」的资产（`blend fbx obj glb gltf` +
+> `exr hdr psd ktx basis`），删掉了 `png jpg jpeg tga wav mp3 ogg ttf otf zip`。
+> 删前确认过两件事，所以零迁移成本：历史里**没有任何 LFS 指针**、
+> 已跟踪文件里**没有**匹配旧规则的文件。删后实测 `png` / `wav` 正常入库、`glb` 仍被拦。
+>
+> **遗留（不阻塞 M20）**：本机 git-lfs 3.7.1 已安装，但 filter 与子命令都断在
+> `C:/Program Files/Git/cmd/git-lfs` 这个 shell 包装上 —— `git add` 一个 `glb` / `hdr`
+> 会报 `fatal: clean filter 'lfs' failed`（显式失败，不会静默入库）。
+> 引入这类资产前先 `winget install GitHub.GitLFS`，或按 `docs/ENGINE.md` §6.3 前置 PATH。
+> 完整实测记录见 `docs/ENGINE.md` §6（其中「普通 git add 不受影响」的旧结论已被推翻）。
 >
 > 首版 M1 有两个静默缺陷，已修：① `InputMap.add_action()` 不写回 `ProjectSettings`，
 > 输入动作退出进程即丢失；② `InputEventKey.new()` 默认 `device = 16`（非 -1），
@@ -484,3 +490,75 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | `docs/PERF.md` | 四状态帧时间、三档收益、预算对照、现场决策树、局限 |
 | `docs/DEMO_SCRIPT.md` | 一页纸讲稿：时间轴、台词、三句预案、按键备忘、翻车处理 |
 | `build/windows/MedScene.exe` | 104 MB 单文件交付物（已 gitignore） |
+
+---
+
+## 第二轮（M13–M19）
+
+第二轮在 8 步主流程不动的前提下，补「科普层」与「手感层」。
+逐模块的设计与坑写在各自文档里，这里只留索引与断言数。
+
+| 模块 | 内容 | 断言 | 文档 |
+|---|---|---|---|
+| M13 | 科普内容与规则数据（`MedicationCounsel` / `ReviewRuleSet` / 6 条交代 / 3 条规则） | 58 | `docs/CONTENT.md` |
+| M14 | 流程扩展：交付步的「告知用药」原地动作 + 复盘阶段门控 | 60 | `docs/FLOW.md` §11 |
+| M15 | 视角与交互手感：360° 无裁剪、环形吸附、`Label3D` 名称标签 | 31 | `docs/INTERACTION.md` §11 |
+| M16 | 步骤指引：3D 悬浮标记 + HUD 边缘箭头 + 优先级裁决 | 107 | `docs/GUIDE.md` |
+| M17 | 患者身份可见：叫号面板 SubViewport 两态 | 40 | `docs/IDENTITY.md` |
+| M18 | 形似药与静态标识（背景证据，不制造错误分支） | 25 | `docs/EVIDENCE.md` |
+| M19 | 科普 UI：用药交代面板 + 本轮复盘页 | 84 | `docs/REVIEW.md` |
+
+> 回归命令（M1–M19 共 19 个脚本，全部「失败 0 项」）：
+> ```bash
+> GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
+> for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
+>   "$GODOT" --headless --path . --script res://dev/tools/verify_m$m.gd
+> done
+> ```
+
+---
+
+## M19 验收结果（科普 UI）
+
+| 验收项 | 结果 |
+|---|---|
+| 交代面板条数与数据一致、按药分组 | ✅ 3 组 / 6 条；逐组比对药名、规格、每条交代点与 `.tres` **逐字一致** |
+| 打开持 UI 锁、环顾被禁、关闭恢复 | ✅ 锁计数 1 → 0，`mode` 全程 `CURSOR`；F / ESC / 按钮三路都能关 |
+| 复盘页漏项 + 2 条灰色 + 合规时「本轮全部合规」 | ✅ 跳过告知 → 1 条漏项（`counsel_missing`）+ 2 条灰色；完成告知 → 合规横幅 |
+| 灰色条目不进入失误计数 | ✅ `evaluate()` 只遍历 `ASSESSABLE`，漏项数恒为 1（结构保证，非 UI 自觉） |
+| 复盘页静置 5 s 不自动关闭 | ✅ 静置 5 s 后仍在 `REVIEW`，`phase` 未变 |
+| 文案与 `docs/CONTENT.md` 逐条一致 | ✅ 6 个交代编号全部可查；无剂量频次；无评分类措辞 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m19.gd`（84 项断言）
+> 截图：`"$RENDER" --path . res://dev/dev_m19.tscn -- --shot`（输出 `dev/shots/m19_*.png`）
+>
+> 三处落地时的判断：**停留门控（1.5 s）放在面板里而不是 Director**
+> （Director 只记事实，不认识 UI；反过来会让 M14 的 60 项断言全要重写）、
+> **复盘页做成全屏背板**（顺手盖住 M15 遗留的名称标签，省掉一条跨模块清高亮的调用）、
+> **`verify_m6` 的红线改为全树扫描 + 排除两棵子树**（按 `docs/CONTENT.md` §10，
+> 而不是方案原话「收窄到清单与药品信息」—— 收窄会放过步骤条/toast/显示器）。
+>
+> **挖出一个 M14 遗留缺陷**：`reset()` 不重建 `RoundRecord`，于是「复位后跳过告知」
+> 仍被判合规。已修（`_cleanup_round()` 里换新记录），`verify_m19` 有断言盯着。
+
+**M19 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `ui/counsel_panel.tscn` / `.gd` | 交代面板：按药分组、出处小字、1.5 s 停留门控、三路关闭 |
+| `ui/review_panel.tscn` / `.gd` | 复盘页：全屏背板 + 居中卡片，漏项 / 合规 / 灰色三态 |
+| `ui/hud.tscn` / `hud.gd` | 挂载两个面板；`_on_review_requested()` 做互斥兜底；新增 `get_counsel()` / `get_review()` |
+| `scripts/autoload/director.gd` | 新增 `REVIEW_RULES_PATH` / `review_rules`；`_cleanup_round()` 换新本轮记录 |
+| `dev/dev_m19.tscn` / `.gd` | 验收场景：1–8 切步、K 交代、L 跳过告知、M 完成告知、`--shot` 4 张 |
+| `dev/tools/verify_m19.gd` | 84 项断言，全程走真实 `request()` 链路 |
+| `dev/tools/verify_m6.gd` | 红线改为全树扫描 + `REDLINE_EXEMPT` 排除两棵子树（+2 项断言） |
+| `docs/REVIEW.md` | 面板设计、门控归属、互斥、红线豁免理由、四个坑 |
+
+---
+
+## 待办
+
+| 模块 | 内容 | 前置约束 |
+|---|---|---|
+| M20 | 4 个步骤级音效 + `AudioCue` + F4 静音 | 音频已不挂 LFS（2026-10-21 处置），可直接入库，无前置阻塞 |
+| M21 | 全链路联调、性能复测、导出、讲稿 v2、三轮彩排 | 复盘页字数需实测「扫一眼能不能读完」，讲稿写死「复盘讲解上限 90 s」 |
