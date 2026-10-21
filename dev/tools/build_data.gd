@@ -22,6 +22,33 @@ const OUT_DIR := "res://resources/data"
 const COUNSEL_DIR := "res://resources/data/counsel"
 const RX_PATH := "res://resources/data/rx_demo.tres"
 const RULES_PATH := "res://resources/data/review_rules.tres"
+const NAME_POOL_PATH := "res://resources/data/name_pool.tres"
+
+## 姓名池（M23）。姓 × 名 = 192 种组合；单字姓、两字名为主。
+##
+## 名字选的是「看起来像真实患者」的常见名，不选有梗的、不选生僻字 ——
+## 生僻字在裸机导出时可能落到字体回退链之外，显示成方框。
+const SURNAMES := [
+	"王", "李", "张", "刘", "陈", "杨", "赵", "黄", "周", "吴", "徐", "孙",
+]
+const GIVEN_NAMES := [
+	"志远", "建国", "秀英", "桂芳", "伟", "敏", "静", "磊",
+	"洋", "婷", "强", "霞", "军", "丽", "涛", "娟",
+]
+
+## 年龄带（A7 定案：按模型给带，不是完全独立随机）。
+##
+## 7 个模型对应 low_poly_people 的 7 个角色；下标 0 取老年带，其余 18–65。
+## M30 量出角色后，这里只改 `label`，顺序必须与 `patient_models.tres` 一致。
+const MODEL_BANDS := [
+	{"label": "老年", "age_min": 60, "age_max": 80},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "成年", "age_min": 18, "age_max": 65},
+]
 
 ## 3 组真实常见药名 + 规格。
 ## 需求 3.4：只写名称与规格。这里**不设**适应症、用法、禁忌字段 ——
@@ -108,8 +135,7 @@ const RULES: Array[Dictionary] = [
 
 const PATIENT_ID := "P-20261020-01"
 ## M17：身份信息。姓名是虚构的，年龄与三种药（成人常用剂量）不冲突
-const PATIENT_NAME := "陈志远"
-const PATIENT_AGE := 42
+## 姓名与年龄已移交 `RoundIdentity`（M23），处方不再持有身份字段。
 
 
 func _initialize() -> void:
@@ -118,6 +144,7 @@ func _initialize() -> void:
 	err = maxi(err, _build_drugs())
 	err = maxi(err, _build_rx())
 	err = maxi(err, _build_rules())
+	err = maxi(err, _build_name_pool())
 	quit(0 if err == OK else 1)
 
 
@@ -189,8 +216,8 @@ func _build_rx() -> int:
 	rx.patient_id = PATIENT_ID
 	# M17：身份信息随处方一起落盘，不写在 UI 里 ——
 	# 换一位患者只改数据，面板与验收都不用动
-	rx.patient_name = PATIENT_NAME
-	rx.patient_age = PATIENT_AGE
+	# 姓名与年龄不再写进处方（M23）：身份由 RoundIdentity 每轮掷出，
+	# 处方只保留编号与药品清单。
 	for spec: Dictionary in DRUGS:
 		var p := "%s/%s" % [OUT_DIR, spec["file"]]
 		var d: Drug = load(p) as Drug
@@ -201,6 +228,23 @@ func _build_rx() -> int:
 	var err := ResourceSaver.save(rx, RX_PATH)
 	print("[content] 保存 %s err=%d（%d 种药品，交代齐全=%s）" % [
 		RX_PATH, err, rx.drug_count(), str(rx.counsels_complete())])
+	return err
+
+
+# ---------------------------------------------------------------- name pool
+
+func _build_name_pool() -> int:
+	var pool := NamePool.new()
+	pool.resource_name = "name_pool"
+	pool.surnames = PackedStringArray(SURNAMES)
+	pool.given_names = PackedStringArray(GIVEN_NAMES)
+	pool.model_bands = []
+	for b: Dictionary in MODEL_BANDS:
+		pool.model_bands.append(b.duplicate())
+	var err := ResourceSaver.save(pool, NAME_POOL_PATH)
+	print("[content] 保存 %s err=%d（姓 %d × 名 %d，年龄带 %d 档）" % [
+		NAME_POOL_PATH, err, pool.surnames.size(), pool.given_names.size(),
+		pool.model_bands.size()])
 	return err
 
 

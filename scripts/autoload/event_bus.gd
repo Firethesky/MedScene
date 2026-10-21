@@ -30,6 +30,10 @@ signal step_changed(step: int, payload: Dictionary)
 ## M27 会把这里扩成「飞行 → 扫描 → 打包」三段。
 signal checkout_started
 
+## 本轮身份已掷出（M23）。叫号面板、处方单（M24）、患者模型（M30）都订阅它。
+## 发出时机是**进入 CALL 的那一帧** —— 早于患者出现，晚于处方加载。
+signal round_identity_ready(identity)
+
 signal step_branched(branch: StringName)
 
 ## 错药放回柜台（第三轮 · M25 消费）。

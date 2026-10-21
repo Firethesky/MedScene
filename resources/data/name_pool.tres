@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="NamePool" format=3]
+
+[ext_resource type="Script" path="res://resources/data/name_pool.gd" id="1_1d718"]
+
+[resource]
+resource_name = "name_pool"
+script = ExtResource("1_1d718")
+surnames = PackedStringArray("王", "李", "张", "刘", "陈", "杨", "赵", "黄", "周", "吴", "徐", "孙")
+given_names = PackedStringArray("志远", "建国", "秀英", "桂芳", "伟", "敏", "静", "磊", "洋", "婷", "强", "霞", "军", "丽", "涛", "娟")
+model_bands = Array[Dictionary]([{
+"age_max": 80,
+"age_min": 60,
+"label": "老年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}, {
+"age_max": 65,
+"age_min": 18,
+"label": "成年"
+}])

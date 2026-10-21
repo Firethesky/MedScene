@@ -29,6 +29,26 @@ var picked := 0
 ## 是否已交付
 var delivered := false
 
+# ---------------------------------------------------------------- v2 字段（M23）
+#
+# 第三轮的复盘是「6 项三色」，判断依据全部来自下面这些事实。
+# 它们与 v1 的三个字段并存而不是替换：v1 的 `counseled / picked / delivered`
+# 仍被 `review_rules.tres`（V2 的两条灰条）读着，M32 换规则表时再一起清。
+
+## 第 5 步「放下清单」被接受 = 核对过姓名（黄条「未核对姓名」的反面）
+var id_checked := false
+## 本轮纸面名与系统名是否一致（叫号掷点写入）。红条「未发现身份不符」读它
+var name_match := true
+## 取到的**真药**下标（M25 起形似药可取，取错不进这里）
+var picked_correct: Array[int] = []
+## 取到的形似药数量（取错药）。M25 落地前恒为 0
+var picked_wrong := 0
+## 放回柜台的次数（取错后是否纠正）
+var returned := 0
+## 交付前曾被对准过的药盒下标（黄条「未核对药品名」）。
+## M25 接上「对准即算核对」之后才会有值
+var drug_name_checked: Array[int] = []
+
 ## 本轮是否走了第 5 步的拦截分支（M22）。
 ##
 ## 为什么必须记在这里，而不是 Director 的一个局部变量：
@@ -47,14 +67,22 @@ func to_facts() -> Dictionary:
 		"counseled": counseled,
 		"picked": picked,
 		"delivered": delivered,
+		"id_checked": id_checked,
+		"name_match": name_match,
+		"intercepted": intercepted,
+		"picked_wrong": picked_wrong,
+		"returned": returned,
+		"missing": maxi(0, 3 - picked_correct.size()),
 	}
 
 
 ## 本轮是否什么都没发生（复位后重建的记录就是这个状态）
 func is_empty() -> bool:
-	return not counseled and picked == 0 and not delivered
+	return not counseled and picked == 0 and not delivered \
+		and not id_checked and picked_correct.is_empty()
 
 
 func _to_string() -> String:
-	return "RoundRecord(counseled=%s, picked=%d, delivered=%s)" % [
-		str(counseled), picked, str(delivered)]
+	return "RoundRecord(counseled=%s, picked=%d/%d, wrong=%d, delivered=%s, match=%s)" % [
+		str(counseled), picked_correct.size(), picked, picked_wrong,
+		str(delivered), str(name_match)]

@@ -138,6 +138,9 @@ func _check_counsel_render() -> void:
 	print("[交代] 条数、分组、文案")
 	_director.call("jump_to", STEP_DELIVER, "verify_m19")
 	await physics_frame
+	# 直接跳到交付步不会经过叫号，身份为空 —— 面板的患者行就只剩处方号。
+	# 掷一次，让这条断言验的是「面板显示本轮身份」而不是「兜底文案」。
+	_director.call("roll_identity")
 
 	var ok: bool = _director.call("request", &"counsel")
 	_expect(ok, "DELIVER 接受 counsel 动作")
@@ -165,9 +168,12 @@ func _check_counsel_render() -> void:
 		_expect(gp.size() == ep.size() and str(gp) == str(ep),
 			"第 %d 组交代点逐条一致" % (i + 1), str(gp.size()))
 
-	# 患者行要能回答「发给谁」（M17 的身份数据，M19 复用）
+	# 患者行要能回答「发给谁」（M23 起身份来自 RoundIdentity，不再是处方上的固定值）
+	var ident: Variant = _director.get("identity")
+	_expect(ident != null, "本轮身份已掷出")
 	var patient: Label = _counsel.get_node_or_null("Center/Card/Body/Patient") as Label
-	_expect(patient != null and patient.text.contains("陈志远"),
+	var want := String(ident.get("name")) if ident != null else ""
+	_expect(patient != null and not want.is_empty() and patient.text.contains(want),
 		"患者行含姓名", patient.text if patient != null else "null")
 
 	# 文案红线之外的兜底：面板里不许出现剂量频次（CONTENT.md §6 最后一行）

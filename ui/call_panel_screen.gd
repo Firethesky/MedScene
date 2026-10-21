@@ -39,7 +39,7 @@ func _ready() -> void:
 
 func _on_step_changed(step: int, _payload: Dictionary) -> void:
 	match step:
-		Director.Step.PATIENT_ARRIVE:
+		Director.Step.ARRIVE:
 			_show_patient()
 		Director.Step.IDLE:
 			_show_waiting()
@@ -56,14 +56,14 @@ func _show_waiting() -> void:
 	_identity = {}
 
 
-## 从 `Director.prescription` 现读，不缓存 ——
-## 换处方（`set_prescription`）之后面板要立刻反映新身份，这是 M17 验收第 ③ 条。
+## 从 `Director.identity` 现读（M23）。身份不再挂在处方上：
+## 每轮叫号时掷一次，`round_reset` 清空 —— 复位后未叫号时不能显示上一位患者。
 func _show_patient() -> void:
-	var rx: Prescription = Director.prescription
-	if rx == null:
+	var rid: RoundIdentity = Director.identity
+	if rid == null or not rid.is_valid():
 		_show_waiting()
 		return
-	var id: Dictionary = rx.to_identity()
+	var id: Dictionary = rid.to_identity()
 	_name.text = String(id["name"])
 	_meta.text = "%d 岁 · 处方 %s" % [int(id["age"]), String(id["id"])]
 	_hint.text = "请核对姓名"

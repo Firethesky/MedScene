@@ -19,11 +19,13 @@ extends SceneTree
 const SCENE_PATH := "res://dev/dev_m17.tscn"
 const RX_PATH := "res://resources/data/rx_demo.tres"
 
+## M22 重排后的 8 步（不引用 Director.Step：--script 下会提前编译 autoload）
 const STEP_IDLE := 0
+const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 
 ## 面板红线：只许出现身份信息，不许出现药学内容（与 M6 的清单红线同源）
@@ -93,35 +95,39 @@ func _run() -> void:
 # ---------------------------------------------------------------- 数据契约
 
 func _check_data() -> void:
-	print("[数据] 处方身份字段")
+	print("[数据] 身份来自 RoundIdentity，处方只剩编号与药品")
 	var rx: Resource = _director.get("prescription")
 	_expect(rx != null, "Director 已加载处方")
 	if rx == null:
 		return
 
-	var name: String = String(rx.get("patient_name"))
-	var age: int = int(rx.get("patient_age"))
-	var pid: String = String(rx.get("patient_id"))
-	_expect(not name.is_empty(), "patient_name 非空", name)
-	_expect(age > 0, "patient_age > 0", str(age))
-	_expect(bool(rx.call("has_identity")), "has_identity() = true")
+	# M23：身份字段从处方迁走 —— 处方上再出现姓名就是「两套身份」的开始
+	_expect(rx.get("patient_name") == null, "处方不再持有 patient_name")
+	_expect(rx.get("patient_age") == null, "处方不再持有 patient_age")
+	_expect(not String(rx.get("patient_id")).is_empty(), "处方仍有编号",
+		String(rx.get("patient_id")))
 
-	var id: Dictionary = rx.call("to_identity")
-	_expect(String(id.get("id", "")) == pid and String(id.get("name", "")) == name
-		and int(id.get("age", 0)) == age, "to_identity() 三字段与资源一致", str(id))
+	var pool: Resource = _director.get("name_pool")
+	_expect(pool != null and bool(pool.call("is_valid")), "姓名池已加载且有效")
+	if pool != null:
+		_expect(int(pool.call("model_count")) == 7, "年龄带 7 档",
+			str(pool.call("model_count")))
 
-	# 缺姓名时回落成编号，而不是空字符串 —— 空白会被读成「这行没做」
-	var blank: Resource = rx.duplicate(true)
-	blank.set("patient_name", "")
-	blank.set("patient_age", 0)
-	var bid: Dictionary = blank.call("to_identity")
-	_expect(String(bid.get("name", "")) == pid, "缺姓名 → 回落到编号", String(bid.get("name", "")))
-	_expect(not bool(blank.call("has_identity")), "缺姓名 → has_identity() = false")
+	# 未叫号时没有身份（面板要显示「等待患者」）
+	_director.call("reset")
+	_expect(_director.get("identity") == null, "复位后身份为空")
 
-	# 与 .tres 逐字一致（防「UI 自己编了一个名字」）
-	var file_rx: Resource = load(RX_PATH)
-	_expect(file_rx != null and String(file_rx.get("patient_name")) == name,
-		".tres 与运行时处方一致", String(file_rx.get("patient_name")) if file_rx != null else "null")
+	# 掷一次：三件套齐全，编号与处方一致
+	_director.call("set_rng_seed", 1234)
+	var id: Variant = _director.call("roll_identity")
+	_expect(id != null and bool(id.call("is_valid")), "掷出的身份有效")
+	if id != null:
+		_expect(String(id.get("rx_no")) == String(rx.get("patient_id")),
+			"身份带处方编号", String(id.get("rx_no")))
+		var shown: Dictionary = id.call("to_identity")
+		_expect(not String(shown.get("name", "")).is_empty()
+			and int(shown.get("age", 0)) > 0, "面板契约三件套齐全", str(shown))
+	_director.call("reset")
 
 
 # ------------------------------------------------------------------ 待机态
@@ -133,11 +139,8 @@ func _check_waiting() -> void:
 	_expect(String(_vp.call("state_id")) == "waiting", "状态 = waiting", String(_vp.call("state_id")))
 	_expect(name == "等待患者", "姓名位显示「等待患者」", name)
 
-	# 红线：叫号之前不该把姓名泄露出来
-	var rx: Resource = _director.get("prescription")
-	var real_name: String = String(rx.get("patient_name")) if rx != null else ""
-	_expect(not String(_vp.call("all_text")).contains(real_name),
-		"叫号前不显示患者姓名", real_name)
+	# 红线：叫号之前没有身份可泄露 —— 身份是进入 CALL 才掷的
+	_expect(_director.get("identity") == null, "叫号前身份为空（无可泄露的姓名）")
 	_expect(not _has_forbidden(String(_vp.call("all_text"))), "面板无药学内容")
 
 
@@ -145,15 +148,22 @@ func _check_waiting() -> void:
 
 func _check_identity() -> void:
 	print("[身份] 患者到位后显示姓名 / 年龄 / 处方号")
-	var rx: Resource = _director.get("prescription")
-	var id: Dictionary = rx.call("to_identity")
+	_director.call("reset")
+	_director.call("set_rng_seed", 1234)
+	_director.call("jump_to", STEP_CALL, "M17 验收")   # 叫号时掷身份
+	await process_frame
+	var rid: Variant = _director.get("identity")
+	_expect(rid != null, "叫号后已掷出身份")
+	if rid == null:
+		return
+	var id: Dictionary = rid.call("to_identity")
 	var before: int = int(_panel.call("flash_count"))
 
 	_director.call("jump_to", STEP_ARRIVE, "M17 验收")
 	await process_frame
 
 	_expect(String(_vp.call("state_id")) == "patient", "状态 = patient", String(_vp.call("state_id")))
-	_expect(String(_vp.call("name_text")) == String(id["name"]), "姓名与处方一致",
+	_expect(String(_vp.call("name_text")) == String(id["name"]), "姓名与身份一致",
 		String(_vp.call("name_text")))
 	var meta: String = String(_vp.call("meta_text"))
 	_expect(meta.contains(str(int(id["age"]))), "副行含年龄", meta)
@@ -163,7 +173,7 @@ func _check_identity() -> void:
 	_expect(not _has_forbidden(String(_vp.call("all_text"))), "面板无药学内容")
 
 	var shown: Dictionary = _vp.call("identity")
-	_expect(String(shown.get("name", "")) == String(id["name"]), "identity() 与处方一致")
+	_expect(String(shown.get("name", "")) == String(id["name"]), "identity() 与身份一致")
 
 	# 到位时高亮一次，且会自己回落（永久发光会变成「这一步一直没做完」的错觉）
 	_expect(int(_panel.call("flash_count")) == before + 1, "到位高亮一次",
@@ -176,8 +186,12 @@ func _check_identity() -> void:
 
 func _check_persistence() -> void:
 	print("[持续] 从患者到位到交付，身份一直在")
-	var id: Dictionary = (_director.get("prescription") as Resource).call("to_identity")
-	for step: int in [STEP_SCAN_RX, STEP_PICK, STEP_CHECKOUT, STEP_DELIVER]:
+	var rid: Variant = _director.get("identity")
+	if rid == null:
+		_expect(false, "持续可见：身份存在")
+		return
+	var id: Dictionary = rid.call("to_identity")
+	for step: int in [STEP_TAKE_RX, STEP_VERIFY_ID, STEP_PICK, STEP_DELIVER]:
 		_director.call("jump_to", step, "M17 验收")
 		await process_frame
 		var ok: bool = String(_vp.call("state_id")) == "patient" \
@@ -196,27 +210,38 @@ func _check_persistence() -> void:
 # ------------------------------------------------------------ 改数据同步
 
 func _check_data_sync() -> void:
-	print("[数据通道] 换处方 → 面板同步，不改代码")
-	var orig: Resource = _director.get("prescription")
-	var old_name: String = String(orig.get("patient_name"))
+	print("[数据通道] 改姓名池 → 面板同步，不改代码")
+	# M23 起身份的数据源是姓名池，不再是处方。这里把池换成「只有一个名字」的副本，
+	# 掷出来必然就是它 —— 与 M17 原来「改 .tres → 面板同步」同一条判据。
+	var pool: Resource = _director.get("name_pool")
+	var orig: Resource = pool.duplicate(true)
+	var copy: Resource = pool.duplicate(true)
+	copy.set("surnames", PackedStringArray(["改"]))
+	copy.set("given_names", PackedStringArray(["之"]))
+	_director.set("name_pool", copy)
 
-	var copy: Resource = orig.duplicate(true)
-	copy.set("patient_name", "李改之")
-	copy.set("patient_age", 61)
-	_director.call("set_prescription", copy)
+	_director.call("reset")
+	_director.call("set_rng_seed", 7)
+	_director.call("jump_to", STEP_CALL, "M17 验收")
+	await process_frame
 	_director.call("jump_to", STEP_ARRIVE, "M17 验收")
 	await process_frame
 
-	_expect(String(_vp.call("name_text")) == "李改之", "新姓名出现", String(_vp.call("name_text")))
-	_expect(String(_vp.call("meta_text")).contains("61"), "新年龄出现", String(_vp.call("meta_text")))
-	_expect(not String(_vp.call("all_text")).contains(old_name), "旧姓名已消失", old_name)
+	_expect(String(_vp.call("name_text")) == "改之", "新姓名出现", String(_vp.call("name_text")))
+	_expect(not _has_forbidden(String(_vp.call("all_text"))), "面板无药学内容")
 
 	# 还原，别把污染留给后面的断言
-	_director.call("set_prescription", orig)
+	_director.set("name_pool", orig)
+	_director.call("reset")
+	_director.call("set_rng_seed", 1234)
+	_director.call("jump_to", STEP_CALL, "M17 验收")
+	await process_frame
 	_director.call("jump_to", STEP_ARRIVE, "M17 验收")
 	await process_frame
-	_expect(String(_vp.call("name_text")) == old_name, "换回原处方 → 恢复原姓名",
-		String(_vp.call("name_text")))
+	var rid: Variant = _director.get("identity")
+	var want := String(rid.get("name")) if rid != null else ""
+	_expect(not want.is_empty() and String(_vp.call("name_text")) == want,
+		"换回原池 → 恢复原身份", String(_vp.call("name_text")))
 
 
 # -------------------------------------------------------------- 3D 承载

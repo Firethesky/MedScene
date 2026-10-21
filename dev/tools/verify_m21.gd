@@ -304,10 +304,12 @@ func _check_identity_and_decoy() -> void:
 		var state_id := String(call_screen.call("state_id"))
 		_expect(state_id == "patient", "叫号后进入患者态", state_id)
 		var nm := String(call_screen.call("name_text"))
-		_expect(nm.contains("陈志远"), "面板显示患者姓名", nm)
-		var ident: Dictionary = call_screen.call("identity")
-		_expect(int(ident.get("age", 0)) > 0, "面板显示患者年龄",
-			str(ident.get("age", 0)))
+		var ident: Variant = _director.get("identity")
+		var want := String(ident.get("name")) if ident != null else ""
+		_expect(not want.is_empty() and nm == want, "面板显示本轮患者姓名", nm)
+		var shown: Dictionary = call_screen.call("identity")
+		_expect(int(shown.get("age", 0)) > 0, "面板显示患者年龄",
+			str(shown.get("age", 0)))
 	_director.call("reset")
 	await process_frame
 

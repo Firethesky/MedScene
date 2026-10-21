@@ -213,6 +213,20 @@ V2 的 `Prescription` 带 `patient_name` / `patient_age`，M17 的验收项是�
 
 `RoundRecord` 仍由 `Director` 写入，不自己连 `EventBus` —— 理由见 V2 §M14-③（`RefCounted` 连 Autoload 会被持有 `Callable`，跨轮次泄漏）。
 
+**实施注（2026-10-22，已完成）**
+
+- `verify_m23.gd` **37 项全过**；`NamePool` + `RoundIdentity` + `Director.roll_identity()` 落地。
+- 掷点在**进入 CALL 的 `_enter_hooks`** 里，不在 `request(call)` 的业务分支 ——
+  这样 `jump_to(CALL)`（验收与 dev 场景）也会掷，而直接跳到第 5 步不会掷 ——
+  「叫号前不能拦截」因此是**结构保证**，不是靠一层判断。
+- 实测：1000 次掷点不符率 **0.501**；姓名跨模型出现 80 个（独立性成立）；
+  300 次年龄全部落在带内。
+- `debug_set_name_mismatch()` 保留但语义变了：它现在**在已有身份上改纸面名**，
+  因此调用顺序必须是「先进 CALL（掷点）→ 再设标记」。`verify_m22` 的 `_to_verify`
+  已按新顺序改（旧顺序会被掷点覆盖，表现是「设了不符却仍相符」）。
+- `Prescription` 去掉 `patient_name` / `patient_age` / `to_identity()` / `has_identity()`；
+  面板、交代面板改读 `Director.identity`。**M17 的四条身份断言退役并按姓名池重写。**
+
 ---
 
 ### M24 纸质清单（8 h）

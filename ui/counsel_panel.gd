@@ -118,7 +118,8 @@ func _render(items: Array[Dictionary]) -> void:
 
 
 func _apply_patient(rx: Prescription) -> void:
-	var ident := rx.to_identity()
+	var ident: Dictionary = Director.identity.to_identity() \
+		if Director.identity != null else {"id": rx.patient_id, "name": "患者", "age": 0}
 	var name := String(ident.get("name", ""))
 	var age := int(ident.get("age", 0))
 	if age > 0:

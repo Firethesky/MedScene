@@ -148,6 +148,9 @@ const ACTION_LABELS := {
 ## `patient_arrived` 的同一帧被跳过，步骤条直接从 2 跳到 4。
 const RX_PLACE_DELAY := 0.5
 
+## 姓名池（M23）。与处方分开：处方是「发什么药」，身份是「这一轮是谁」。
+const NAME_POOL_PATH := "res://resources/data/name_pool.tres"
+
 const DEFAULT_RX_PATH := "res://resources/data/rx_demo.tres"
 
 ## 复盘规则表路径（M19 起由本文件持有）。
@@ -214,12 +217,16 @@ var _record := RoundRecord.new()
 ## 表现是「复盘页内容在下一次叫号后突然清空」，而那一刻页面可能还开着。
 var _last_record: RoundRecord
 
-## 本轮姓名是否不符（M22 的临时来源，M23 换成 `RoundIdentity.name_match`）。
-##
-## 为什么现在就留一个开关：第 5 步的 `intercept` 守卫必须能测。
-## 没有它，`verify_m22` 只能测「相符时不可用」这一半，
-## 「不符时可用、且拦截后不经过取药」那一半要等 M23 才能验 —— 那是把一条断言拆成两个模块。
-var _name_mismatch := false
+## 姓名池（M23）。掷点用的姓氏/名字/年龄带。
+var name_pool: NamePool
+
+## 随机源（M23）。**可注入种子**是这一轮唯一的测试基础设施：
+## 1/2 概率意味着任何依赖「本轮姓名不符」的断言，有一半会在正确实现上失败。
+## 种子不是洁癖，是让 `verify_m22` 的拦截路径、`verify_m32` 的红条能稳定复现。
+var rng := RandomNumberGenerator.new()
+
+## 本轮身份（M23）。进入 CALL 时掷一次，`_cleanup_round()` 清空。
+var identity: RoundIdentity
 
 ## 本轮正常结束、复盘尚未打开。reset() 会清掉它，
 ## 避免「复位后 0.4 s 又弹出上一轮的复盘」。
@@ -240,6 +247,11 @@ func _ready() -> void:
 	review_rules = load(REVIEW_RULES_PATH) as ReviewRuleSet
 	if review_rules == null:
 		push_error("[Director] 无法加载复盘规则表 %s" % REVIEW_RULES_PATH)
+	name_pool = load(NAME_POOL_PATH) as NamePool
+	if name_pool == null or not name_pool.is_valid():
+		push_error("[Director] 姓名池缺失或为空 %s" % NAME_POOL_PATH)
+	# 未注入种子时按系统熵初始化；`set_rng_seed()` 会覆盖它
+	rng.randomize()
 	print("[Director] ready, step=%s, rx=%s" % [
 		String(STEP_NAMES.get(current_step, "?")),
 		prescription.patient_id if prescription != null else "null"])
@@ -312,7 +324,7 @@ func request(action: StringName) -> bool:
 func _guard(action: StringName) -> bool:
 	match action:
 		&"intercept":
-			return _name_mismatch
+			return is_name_mismatch()
 		_:
 			return true
 
@@ -321,6 +333,9 @@ func _guard(action: StringName) -> bool:
 ## 有些动作既迁移也记事实（deliver / paper_down）。
 func _apply_facts(action: StringName) -> void:
 	match action:
+		&"paper_down":
+			# 放下清单 = 核对过姓名（第三轮没有单独的「核对」按钮）
+			_record.id_checked = true
 		&"checkout":
 			# 扫描出库：三盒药从暂存区归位到扫描区（M27 会扩成三段动画）
 			EventBus.checkout_started.emit()
@@ -421,14 +436,86 @@ func branch_taken() -> StringName:
 
 ## 姓名是否不符。M23 会用 `RoundIdentity.name_match` 替换这个开关；
 ## 在那之前，验收与 dev 场景靠它驱动第 5 步的拦截出口。
+## 本轮纸面名与系统名是否不一致。第 5 步 `intercept` 的守卫读它。
 func is_name_mismatch() -> bool:
-	return _name_mismatch
+	return identity != null and not identity.name_match
 
 
-## **仅验收与 dev 场景**：设置本轮姓名是否不符。
-## 业务代码不得调用 —— M23 起这个值由 `roll_identity()` 掷出来。
+## 注入随机种子（M23）。同一种子 → 同一串身份，验收靠它复现。
+##
+## 只改 seed 不改 state：Godot 的 `seed` setter 会同时重置内部状态，
+## 所以「设种子后第一次掷点」在任何机器上都相同。
+func set_rng_seed(s: int) -> void:
+	rng.seed = s
+
+
+## 掷本轮身份（M23）。进入 `CALL` 的那一刻调用一次。
+##
+## 三件事各自独立抽：模型 → 年龄（按模型的带）→ 姓名；
+## 然后以 1/2 概率决定纸面名是否与系统名一致。
+## 「姓名与模型独立」是需求 §7.3 的原文要求，`verify_m23` 有一条断言盯着它。
+func roll_identity() -> RoundIdentity:
+	var id := RoundIdentity.new()
+	id.rx_no = prescription.patient_id if prescription != null else ""
+	if name_pool == null or not name_pool.is_valid():
+		# 兜底：数据缺失时不崩，但也不会静默给出一个「相符」的假身份
+		id.model_index = 0
+		id.age = 30
+		id.name = "患者"
+		id.paper_name = "患者"
+		id.name_match = true
+		identity = id
+		EventBus.round_identity_ready.emit(id)
+		push_error("[Director] 姓名池不可用，身份退化为占位值")
+		return id
+
+	id.model_index = rng.randi_range(0, name_pool.model_count() - 1)
+	var band: Dictionary = name_pool.band_of(id.model_index)
+	id.age = rng.randi_range(int(band.get("age_min", 18)), int(band.get("age_max", 65)))
+	id.name = _pick_name()
+	# 1/2 概率身份不符（需求 §4.1）。用 randf() < 0.5 而不是 randi()%2：
+	# 后者在低位随机性差的实现上会出现长串相同值，1000 次抽样会明显偏。
+	id.name_match = rng.randf() < 0.5
+	id.paper_name = id.name if id.name_match else _pick_name_other(id.name)
+
+	identity = id
+	# 复盘要读的是「本轮身份相符吗」，与身份一起落进轮次记录 ——
+	# 记录不持有身份对象（RefCounted 不该跨轮次被引用），只留这一个布尔。
+	_record.name_match = id.name_match
+	EventBus.round_identity_ready.emit(id)
+	print("[Director] 身份 model=%d %s %d 岁 · 纸面 %s（%s）" % [
+		id.model_index, id.name, id.age, id.paper_name,
+		"相符" if id.name_match else "不符"])
+	return id
+
+
+## 抽一个姓名：姓 + 名
+func _pick_name() -> String:
+	var surname: String = name_pool.surnames[rng.randi_range(0, name_pool.surnames.size() - 1)]
+	var given: String = name_pool.given_names[rng.randi_range(0, name_pool.given_names.size() - 1)]
+	return surname + given
+
+
+## 抽一个与 `exclude` 不同的姓名。同名概率 1/192，但重抽一次就能保证不同 ——
+## 不重抽的话，「不符」的轮次里纸上可能印着同一个名字，拦截分支就没有依据了。
+func _pick_name_other(exclude: String) -> String:
+	for i in 8:
+		var n := _pick_name()
+		if n != exclude:
+			return n
+	return exclude + "·"   # 极端情况下（池子只有一个名字）也要保证字符串不同
+
+
+## **仅验收与 dev 场景**：强制本轮姓名是否不符。
+## 业务代码不得调用 —— 正式流程里这个值由 `roll_identity()` 掷出来。
 func debug_set_name_mismatch(v: bool) -> void:
-	_name_mismatch = v
+	if identity == null:
+		roll_identity()
+	if v:
+		identity.set_paper_name_other(_pick_name_other(identity.name))
+	else:
+		identity.paper_name = identity.name
+		identity.name_match = true
 
 
 func step_name(step: int = -1) -> String:
@@ -562,9 +649,10 @@ func _cleanup_round() -> void:
 	_gen += 1
 	_pending = false
 	_checked_idx.clear()
-	# 姓名不符标记随复位清空：M23 起每轮叫号时重掷。
+	# 身份随复位清空：每轮叫号时重掷（M23）。清空而不是留着旧值 ——
+	# 留着的话，复位后未叫号就能拦截，而且面板会显示上一位患者。
 	# 分支事实不在这里清 —— 它在 `RoundRecord` 里，随记录一起归档或丢弃。
-	_name_mismatch = false
+	identity = null
 	# 本轮记录也要换新。正常循环里 `_archive_round()` 已经在 `_go_to(IDLE)` 之前
 	# 把它定格到 `_last_record`，这里换新是空操作式的保险；
 	# **`reset()` 不走归档**（记录被直接丢弃），少了这一行，复位后的新一轮会
@@ -671,6 +759,9 @@ func _enter_hooks(step: int) -> void:
 			# 屏幕回到「等待患者」。清单与药盒由 round_reset 处理。
 			EventBus.screen_content_changed.emit(&"idle")
 		Step.CALL:
+			# 每轮叫号时掷一次身份（需求 §4.1）。必须在患者出现之前完成 ——
+			# 面板在 ARRIVE 才切到患者态，读的是这里掷出来的结果。
+			roll_identity()
 			EventBus.toast.emit("叫号中 · 患者正在走来")
 		Step.ARRIVE:
 			# 第 3 步不是玩家按出来的：患者走到窗口，把清单放窗台。
@@ -739,6 +830,14 @@ func _on_checklist_toggled(index: int, checked: bool) -> void:
 	# 事实记录跟着走：取了几盒 = 勾了几项。
 	# 用 size 而不是自增 —— 「勾了又取消」时自增会算多（M8 的同一个坑）。
 	_record.picked = _checked_idx.size()
+
+	# v2 事实（M23）：取到的是**真药**才进 `picked_correct`。
+	# 形似药在 M25 之前不可取，所以这里暂时等价于「取了哪几盒」；
+	# M25 会在这个信号之外单独记 `picked_wrong`。
+	if checked and not _record.picked_correct.has(index):
+		_record.picked_correct.append(index)
+	elif not checked:
+		_record.picked_correct.erase(index)
 
 	# 第三轮：**勾满不再推进**。第 6 步的结束动作是「扫描出库并打包」（`checkout`），
 	# 不是「三盒都拿了」。清单在 V3 里也不打勾（只显示），

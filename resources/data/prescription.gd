@@ -10,14 +10,8 @@ extends Resource
 
 ## 患者编号，显示在清单面板与显示器上
 @export var patient_id: String = ""
-## 患者姓名（M17）。叫号面板用它回答「发给谁」
-##
-## 为什么不把姓名塞进 `patient_id`（例如 "P-01 陈志远"）：编号是流程标识，
-## 清单、显示器、验收都在比对它；姓名是**给人看的身份信息**，两者混在一起后，
-## 改个显示文案就会动到流程标识。
-@export var patient_name: String = ""
-## 患者年龄（M17）。只用于身份核对，不参与任何流程判断
-@export var patient_age: int = 0
+## 身份字段（姓名 / 年龄）在 M23 迁到 `RoundIdentity`：每轮独立掷一次，
+## 静态资源承载不了随机；而处方回答的是「这一单发什么药」，与「这一轮是谁」是两条轴。
 ## 处方包含的药品。顺序即清单顺序，也是取药顺序
 @export var drugs: Array[Drug] = []
 
@@ -98,22 +92,5 @@ func is_valid() -> bool:
 	return true
 
 
-## 身份三件套（M17）。UI 不直接读 Resource —— 沿用 M7「数据层做适配」的约定。
-##
-## 缺姓名时 `name` 回落到 `patient_id`：面板宁可显示一串编号，
-## 也不要显示空白让人以为「这一行没做」。
-## 空值由 `has_identity()` 暴露，面板不负责判断数据是否完整。
-func to_identity() -> Dictionary:
-	return {
-		"id": patient_id,
-		"name": patient_name if not patient_name.is_empty() else patient_id,
-		"age": patient_age,
-	}
-
-
-## 身份是否录全。verify_m17 与 M21 的验收矩阵看这一条。
-##
-## 与 `is_valid()` 分开：第一轮的 `verify_m7` 断言的「有效处方」不包含身份字段，
-## 把身份并进去会让 M7 的断言在数据补齐之前就红。
-func has_identity() -> bool:
-	return not patient_id.is_empty() and not patient_name.is_empty() and patient_age > 0
+## 身份不再由处方提供（M23）。叫号面板改读 `Director.identity`，
+## 每轮在进入 CALL 时掷出 —— 换处方不再等于换人。

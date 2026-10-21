@@ -325,9 +325,20 @@ func show_toast(text: String) -> void:
 
 # ------------------------------------------------------------------ 步骤条
 
-func _on_step_changed(step: int, _payload: Dictionary) -> void:
+func _on_step_changed(step: int, payload: Dictionary) -> void:
 	var total := Director.STEP_NAMES.size()
-	_step_num.text = "%d / %d" % [step + 1, total]
+	# 并发格（第三轮）：第 8 步 current 时第 7 步也活跃。
+	# 步骤条是文字式的（N / 8），没有格子可点亮，所以把并发的编号一起写进数字位：
+	# 「7·8 / 8」读作「第七、第八步同时亮」。这比只显示 8 更接近设计意图 ——
+	# 否则观众永远不会看到「告知用法」作为一个步骤存在过。
+	var nums: Array[int] = [step + 1]
+	for c: int in payload.get("concurrent", []):
+		nums.append(int(c) + 1)
+	nums.sort()
+	var parts: PackedStringArray = []
+	for n: int in nums:
+		parts.append(str(n))
+	_step_num.text = "%s / %d" % ["·".join(parts), total]
 	_step_name.text = String(Director.STEP_NAMES.get(step, "—"))
 
 

@@ -316,8 +316,10 @@ func _step_expect(action: StringName, want: int, label: String) -> void:
 
 ## 走到核对姓名。mismatch = 本轮姓名是否不符
 func _to_verify(mismatch: bool) -> void:
-	_director.call("debug_set_name_mismatch", mismatch)
+	# 顺序不能反：身份是在**进入 CALL** 时掷的，先设 debug 标记会被掷点覆盖。
+	# 这是 M23 把 `_name_mismatch` 换成 `RoundIdentity.name_match` 之后的新约束。
 	_director.call("request", &"call")
+	_director.call("debug_set_name_mismatch", mismatch)
 	_director.call("request", &"patient_arrived")
 	await _wait(0.75)
 	_director.call("request", &"receive_rx")
