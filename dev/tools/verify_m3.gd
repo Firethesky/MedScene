@@ -393,11 +393,14 @@ func _check_camera() -> void:
 
 	_ok(attrs.dof_blur_far_enabled, "远景虚化开启")
 	_ok(not attrs.dof_blur_near_enabled, "近景虚化关闭（否则交互物被糊掉）")
-	_ok(absf(attrs.dof_blur_far_distance - 2.05) <= 0.02,
-		"far_distance 2.05（交互物 1.10–1.70 m 零虚化）",
+	# M29 修订：far 2.05 → 3.20、transition 1.55 → 1.10。
+	# 原值会把 3.08 m 的宣教栏糊掉（梯度差 7.4 倍），而「墙上的标语正视可读」
+	# 是需求 §7.2 的硬要求；房间最小墙距 2.95 m，没有任何墙面标语能在 2.05 m 内。
+	_ok(absf(attrs.dof_blur_far_distance - 3.20) <= 0.02,
+		"far_distance 3.20（交互物与墙面标语都零虚化）",
 		"%.2f" % attrs.dof_blur_far_distance)
-	_ok(absf(attrs.dof_blur_far_transition - 1.55) <= 0.02,
-		"far_transition 1.55（患者落在 51% 过渡带）",
+	_ok(absf(attrs.dof_blur_far_transition - 1.10) <= 0.02,
+		"far_transition 1.10（走廊背墙 3.80 m 仍有 55% 虚化）",
 		"%.2f" % attrs.dof_blur_far_transition)
 	_ok(absf(attrs.dof_blur_amount - 0.09) <= 0.005,
 		"amount 0.09（0.14 会把患者糊成全息投影）",

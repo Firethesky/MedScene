@@ -446,7 +446,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 文件 | 说明 |
 |---|---|
 | `dev/tools/build_scene.gd` | 新增 `_build_backdrop`（走廊纵深 10 件）、`_build_cabinet_doors`（12 块差异门）、`_build_desk_props`（16 件道具）、`_build_corridor_light` |
-| `resources/camera/camera_attributes.tres` | 景深 2.05 / 1.55 / 0.09（含距离推导） |
+| `resources/camera/camera_attributes.tres` | 景深 3.20 / 1.10 / 0.09（M29 修订，含距离推导与改值理由） |
 | `scripts/fx/pulse_ring.gd` | 一次性扩散环：UNSHADED 自发光、可指定朝向、生命周期自管 |
 | `scripts/business/station.gd` | 三处打环 + `pulse_count()`；时长 0.55/0.40/0.70/0.50 |
 | `scripts/business/drug_box.gd` | 离柜放大回弹 |

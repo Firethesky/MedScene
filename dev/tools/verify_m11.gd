@@ -26,10 +26,15 @@ const STEP_ARRIVE := 2
 const STEP_PICK := 4
 
 ## 景深参数的可接受区间。区间不是「审美」，是**约束**：
-##   far 太小 → 交付区/扫描区（1.1–1.5 m）被糊掉，「对准 + F」看不清目标
-##   far 太大 → 患者（2.84 m）根本不虚化，等于没做 T11.1
-const DOF_FAR_MIN := 1.9
-const DOF_FAR_MAX := 2.2
+##   far 太小 → 交付区/扫描区（1.1–1.5 m）被糊掉，「对准 + F」看不清目标；
+##              更严重的是墙面标语（3.08 m）一起糊掉，违反需求 §7.2（M29 实测）
+##   far 太大 → 走廊背墙（3.80 m）也不虚化，纵深白做
+##
+## M29 把 far 从 2.05 抬到 3.20：旧值下宣教栏落在虚化带 66% 处，
+## 字高 22.5 px 却比关掉景深时糊 7.4 倍（梯度 0.0227 vs 0.1669）。
+## 患者不再虚化 —— M9 本来就没有面部几何，第三轮还要求身份更清楚。
+const DOF_FAR_MIN := 3.0
+const DOF_FAR_MAX := 3.5
 const DOF_TRANS_MIN := 1.0
 const DOF_AMOUNT_MIN := 0.08
 const DOF_AMOUNT_MAX := 0.13
@@ -118,12 +123,24 @@ func _check_dof() -> void:
 	_expect(not attr.dof_blur_near_enabled,
 		"近景虚化保持关闭（否则工作台与交互物会一起糊）")
 
-	# 关键距离：交互物必须清晰，患者必须落在过渡带里
+	# 关键距离：交互物与墙面标语必须清晰，患者也不虚化（没有面部可虚）
 	var cam_pos: Vector3 = _anchor("CameraAnchor")
 	var patient: Vector3 = _anchor("PatientStop") + Vector3(0.0, 1.62, 0.0)
 	var d_patient := cam_pos.distance_to(patient)
-	_expect(d_patient > far and d_patient < far + trans,
-		"患者（%.2f m）落在虚化过渡带内" % d_patient, "far=%.2f" % far)
+	_expect(d_patient < far, "患者（%.2f m）不被虚化" % d_patient, "far=%.2f" % far)
+
+	# 墙面标语：需求 §7.2 要求正视可读，必须在零虚化区。
+	# 位置来自 signs.gd 的数据表（不是锚点 —— 标识是运行时构造的，M18 定的）。
+	var sign_node: Node3D = _scene.get_node_or_null("Main/Signs/education") as Node3D
+	var d_sign := 999.0
+	if sign_node != null:
+		d_sign = cam_pos.distance_to(sign_node.global_position)
+	_expect(sign_node != null and d_sign < far,
+		"墙面标语（%.2f m）不被虚化" % d_sign, "far=%.2f" % far)
+
+	# 纵深还在：走廊背墙 3.80 m 必须仍落在虚化带内
+	_expect(far + trans <= 4.4,
+		"满虚化距离 ≤ 4.4 m（走廊背墙仍在虚化带内）", "%.2f" % (far + trans))
 
 	var near_anchors: Array[String] = ["ScanArea", "DeliveryArea", "CabinetSlot_2", "Scanner"]
 	var blurred := 0
