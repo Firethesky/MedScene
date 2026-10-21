@@ -1,0 +1,87 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/review_panel.gd" id="1_review"]
+
+[node name="ReviewPanel" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_review")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.02, 0.032, 0.045, 0.78)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(680, 0)
+layout_mode = 2
+
+[node name="Body" type="VBoxContainer" parent="Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Card/Body"]
+layout_mode = 2
+theme_type_variation = &"H1"
+text = "本轮复盘"
+
+[node name="Sep0" type="HSeparator" parent="Center/Card/Body"]
+layout_mode = 2
+
+[node name="Headline" type="Label" parent="Center/Card/Body"]
+visible = false
+layout_mode = 2
+theme_type_variation = &"Ok"
+theme_override_font_sizes/font_size = 24
+text = "本轮全部合规"
+
+[node name="Violations" type="VBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Sep" type="HSeparator" parent="Center/Card/Body"]
+layout_mode = 2
+
+[node name="CoveredTitle" type="Label" parent="Center/Card/Body"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "本演示未涉及（灰）"
+
+[node name="CoveredList" type="VBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Footer" type="VBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep2" type="HSeparator" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+
+[node name="Hint" type="Label" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "按 F / ESC 关闭，或点「继续」开始下一轮"
+
+[node name="ContinueBtn" type="Button" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+text = "继续   [F]"

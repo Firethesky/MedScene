@@ -1,0 +1,77 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ui/counsel_panel.gd" id="1_counsel"]
+
+[node name="CounselPanel" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_counsel")
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(720, 0)
+layout_mode = 2
+
+[node name="Body" type="VBoxContainer" parent="Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Center/Card/Body/Header"]
+layout_mode = 2
+theme_type_variation = &"H2"
+text = "用药交代"
+
+[node name="Spacer" type="Control" parent="Center/Card/Body/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Close" type="Button" parent="Center/Card/Body/Header"]
+layout_mode = 2
+text = "关闭"
+
+[node name="Patient" type="Label" parent="Center/Card/Body"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "—"
+
+[node name="Sep" type="HSeparator" parent="Center/Card/Body"]
+layout_mode = 2
+
+[node name="Groups" type="VBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="Footer" type="VBoxContainer" parent="Center/Card/Body"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Sep2" type="HSeparator" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+
+[node name="Hint" type="Label" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+theme_type_variation = &"Caption"
+text = "按 F / ESC 关闭，或点「已交代」继续交付"
+
+[node name="ConfirmBtn" type="Button" parent="Center/Card/Body/Footer"]
+layout_mode = 2
+text = "已交代   [F]"

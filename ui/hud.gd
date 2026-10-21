@@ -31,6 +31,8 @@ const STEP_GUIDE_ANCHOR := 0.50
 @onready var _toggle_btn: Button = $Root/Toolbar/ChecklistBtn
 @onready var _checklist: ChecklistPanel = $ChecklistPanel
 @onready var _drug_info: DrugInfoPanel = $DrugInfoPanel
+@onready var _counsel: CounselPanel = $CounselPanel
+@onready var _review: ReviewPanel = $ReviewPanel
 
 var _prompt_tween: Tween
 var _toast_tween: Tween
@@ -74,6 +76,9 @@ func _ready() -> void:
 	EventBus.step_guide_changed.connect(_on_step_guide_changed)
 	# M10：流程驱动面板开关（取药步自动展开清单）
 	EventBus.panel_requested.connect(_on_panel_requested)
+	# M19：复盘页与交代面板的互斥裁决。HUD 是唯一同时持有两个面板引用的地方，
+	# 让两个面板互相认识等于在 UI 层造一条耦合 —— 规则集中在这里，与 _apply_guides() 同一思路。
+	EventBus.review_requested.connect(_on_review_requested)
 	_toggle_btn.pressed.connect(toggle_checklist)
 	_checklist.row_clicked.connect(_on_row_clicked)
 	_on_step_changed(Director.current_step, {})
@@ -153,6 +158,20 @@ func _on_panel_requested(panel: StringName, open: bool, passive: bool) -> void:
 		"drug_info":
 			if not open:
 				_drug_info.close()
+
+
+## 复盘页与交代面板互斥（M19）。
+##
+## **主路径不在这里**：`round_reset`（进入待机时）已经让 `CounselPanel` 自己关了，
+## 而复盘页要到 `REVIEW_DELAY`（0.4 s）之后才开，所以正常情况下这一刻交代面板早已不可见。
+## 这行是兜底：万一交代面板在复盘开页时还开着（将来若改成被动面板、或不订阅 round_reset），
+## 复盘页是全屏背板 —— 两个卡片叠在一起比任何一个单独出现都糟。
+##
+## 反向（开交代时关复盘）刻意不做：`counsel` 动作在 REVIEW 阶段会被 Phase 闸拒掉，
+## 反向路径不存在；而 `force_close()` 只改可见性、不改 phase，
+## 硬关会把 Director 留在 REVIEW，表现为「键盘坏了」。
+func _on_review_requested(_record: Variant) -> void:
+	_counsel.force_close()
 
 
 # ---------------------------------------------------------------- 边缘引导
@@ -267,6 +286,14 @@ func get_checklist() -> ChecklistPanel:
 
 func get_drug_info() -> DrugInfoPanel:
 	return _drug_info
+
+
+func get_counsel() -> CounselPanel:
+	return _counsel
+
+
+func get_review() -> ReviewPanel:
+	return _review
 
 
 # -------------------------------------------------------------------- 提示

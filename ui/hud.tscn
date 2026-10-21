@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://ui/hud.gd" id="1_hud"]
 [ext_resource type="PackedScene" path="res://ui/checklist_panel.tscn" id="2_check"]
 [ext_resource type="PackedScene" path="res://ui/drug_info_panel.tscn" id="3_info"]
+[ext_resource type="PackedScene" path="res://ui/counsel_panel.tscn" id="4_counsel"]
+[ext_resource type="PackedScene" path="res://ui/review_panel.tscn" id="5_review"]
 
 [node name="HUD" type="CanvasLayer"]
 layer = 10
@@ -179,3 +181,7 @@ vertical_alignment = 1
 [node name="ChecklistPanel" parent="." instance=ExtResource("2_check")]
 
 [node name="DrugInfoPanel" parent="." instance=ExtResource("3_info")]
+
+[node name="CounselPanel" parent="." instance=ExtResource("4_counsel")]
+
+[node name="ReviewPanel" parent="." instance=ExtResource("5_review")]

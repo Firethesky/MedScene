@@ -27,6 +27,10 @@ const ACCENT := Color(0.31, 0.70, 0.77)
 const WARN := Color(0.90, 0.72, 0.42)
 ## 完成态（清单打勾）
 const OK_GREEN := Color(0.46, 0.80, 0.58)
+## 强调的「未做到」（M19 复盘页漏项）。刻意不是纯红：
+## 需求 §5.1 要求「不判错、不惩罚」，但 §5.3 又要求漏项「正常强调」。
+## 珊瑚红（比 #FF0000 低一档饱和）在暗底上足够跳出来，又不会把这一页读成成绩单。
+const DANGER := Color(0.88, 0.44, 0.40)
 ## 面板底色：近黑冷灰，α0.94 让 3D 场景透出一点点，避免「贴纸感」
 const PANEL_BG := Color(0.055, 0.072, 0.090, 0.94)
 const PANEL_BORDER := Color(0.20, 0.28, 0.34, 0.95)
@@ -89,6 +93,9 @@ func _label_variations(t: Theme) -> void:
 	_label_variant(t, "Accent", FS_BODY, ACCENT, false)
 	_label_variant(t, "Warn", FS_BODY, WARN, false)
 	_label_variant(t, "Ok", FS_BODY, OK_GREEN, false)
+	# 漏项标题：比正文大一档并加粗。强调靠「字号 + 颜色 + 符号」三者叠加，
+	# 只靠颜色在投影仪上会被环境光吃掉
+	_label_variant(t, "Danger", FS_BODY + 2, DANGER, true)
 	_label_variant(t, "Tick", 26, OK_GREEN, false)
 
 

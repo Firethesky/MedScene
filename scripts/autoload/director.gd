@@ -124,6 +124,13 @@ const ACTION_LABELS := {
 
 const DEFAULT_RX_PATH := "res://resources/data/rx_demo.tres"
 
+## 复盘规则表路径（M19 起由本文件持有）。
+##
+## 放在 Director 而不是让复盘页自己 load：与 `DEFAULT_RX_PATH` 同一理由 ——
+## 「换一张规则表 = 换一个路径」，这个路径只该有一处。
+## 面板不认识 Resource 类型，只读 `review_rules` 的三个查询方法。
+const REVIEW_RULES_PATH := "res://resources/data/review_rules.tres"
+
 ## 交付完成后的循环间隔（秒），T8.5 的「间隔可调」就是这一项。
 ## 留这段时间给患者滑出；调成 0 就是立刻开始下一轮。
 ##
@@ -154,6 +161,10 @@ var phase: Phase = Phase.RUNNING
 ## 本轮处方（M7）。进入 PICK_DRUGS 时广播给清单与显示器。
 ## 换处方走 set_prescription()，不要把路径写死在业务代码里。
 var prescription: Prescription
+
+## 复盘规则表（M13 数据，M19 消费）。复盘页只读它，不自己加载 ——
+## 规则表是「内容」，不是「面板配置」。
+var review_rules: ReviewRuleSet
 
 ## 运行时循环间隔，覆盖 LOOP_DELAY。演示前可在调试面板里改。
 var loop_delay: float = LOOP_DELAY
@@ -193,6 +204,9 @@ func _ready() -> void:
 	prescription = load(DEFAULT_RX_PATH) as Prescription
 	if prescription == null:
 		push_error("[Director] 无法加载默认处方 %s" % DEFAULT_RX_PATH)
+	review_rules = load(REVIEW_RULES_PATH) as ReviewRuleSet
+	if review_rules == null:
+		push_error("[Director] 无法加载复盘规则表 %s" % REVIEW_RULES_PATH)
 	print("[Director] ready, step=%s, rx=%s" % [
 		String(STEP_NAMES.get(current_step, "?")),
 		prescription.patient_id if prescription != null else "null"])
@@ -405,6 +419,13 @@ func _cleanup_round() -> void:
 	_gen += 1
 	_pending = false
 	_checked_idx.clear()
+	# 本轮记录也要换新。正常循环里 `_archive_round()` 已经在 `_go_to(IDLE)` 之前
+	# 把它定格到 `_last_record`，这里换新是空操作式的保险；
+	# **`reset()` 不走归档**（记录被直接丢弃），少了这一行，复位后的新一轮会
+	# 继承上一轮的 `counseled / picked / delivered` ——
+	# 表现是「复位后跳过告知，复盘仍显示本轮全部合规」。
+	# 这条是 M19 验收发现的（M14 的断言没覆盖复位后的记录状态）。
+	_record = RoundRecord.new()
 	EventBus.round_reset.emit()
 
 

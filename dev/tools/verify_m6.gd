@@ -18,6 +18,23 @@ const THEME_PATH := "res://resources/theme/medscene_theme.tres"
 ## 需求 3.4 的红线：这些词一旦出现在界面里，答辩时一定会被追问
 const BANNED_WORDS: Array[String] = ["适应症", "用法用量", "禁忌", "不良反应", "剂量"]
 
+## 红线豁免的子树（M19 新增）。
+##
+## docs/CONTENT.md §10 把这件事说得很清楚：**不能把扫描范围收窄到「清单 + 药品信息」
+## 两个子树** —— 那会同时放过步骤条、提示、toast、显示器，防线变薄。
+## 正确做法是**全树扫描 + 只给新面板开一个有理由的例外**：
+##
+##   CounselPanel —— 需求 §4.2 要求弹出的用药交代。它的 `source` 字段含
+##                   「【用法用量】」「【禁忌】」这类**说明书栏目名**，
+##                   那是「说法有依据」的可见证据，不是给观众看的用法用量内容。
+##                   条目本身（`points`）由 M13 校验过，不含剂量频次。
+##   ReviewPanel  —— 复盘页的「正确做法」来自 `review_rules.tres`（科普文案通道），
+##                   与清单/药品信息「只显示名称与规格」不是同一条红线。
+##
+## 两个面板都是只读展示、不改流程，文案逐条可追溯到 docs/CONTENT.md。
+## 例外只在这两个名字上，新增面板不会自动豁免 —— 想豁免必须改这个常量。
+const REDLINE_EXEMPT: Array[String] = ["CounselPanel", "ReviewPanel"]
+
 var _fail := 0
 var _scene: Node3D
 var _hud: Node
@@ -180,14 +197,25 @@ func _check_drug_info() -> void:
 
 func _check_text_redline() -> void:
 	print("[文案] 需求 3.4 只显示名称与规格")
-	var texts := _collect_texts(_hud)
+	var exempt: Array[Node] = []
+	for name in REDLINE_EXEMPT:
+		var node: Node = _hud.get_node_or_null(name)
+		if node != null:
+			exempt.append(node)
+	# 豁免面板必须真的在 HUD 下。少了这条，「面板被改名/被删」会让扫描范围
+	# 悄悄变大或变小，而断言仍然通过
+	_expect(exempt.size() == REDLINE_EXEMPT.size(), "两个豁免面板都在 HUD 下",
+		"%d / %d" % [exempt.size(), REDLINE_EXEMPT.size()])
+
+	var texts := _collect_texts_except(_hud, exempt)
 	var bad: Array[String] = []
 	for t in texts:
 		for w in BANNED_WORDS:
 			if t.contains(w):
 				bad.append("%s ← %s" % [t, w])
 	_expect(bad.is_empty(), "无适应症/用法/禁忌类文案", ", ".join(bad) if not bad.is_empty() else "")
-	print("        UI 文本共 %d 条，样例：%s" % [texts.size(), ", ".join(texts.slice(0, 4))])
+	print("        UI 文本共 %d 条（已排除交代/复盘面板），样例：%s" % [
+		texts.size(), ", ".join(texts.slice(0, 4))])
 
 
 # -------------------------------------------------------------------- 显示器
@@ -238,6 +266,19 @@ func _collect_texts(n: Node) -> Array[String]:
 		out.append((n as Label).text)
 	for c in n.get_children():
 		out.append_array(_collect_texts(c))
+	return out
+
+
+## 与 `_collect_texts` 相同，但整棵 `skip` 子树不进入扫描。
+## 用节点引用而不是路径名做排除：面板被改名后仍然排除它，不会因为改名而偷偷纳入红线
+func _collect_texts_except(n: Node, skip: Array[Node]) -> Array[String]:
+	if skip.has(n):
+		return []
+	var out: Array[String] = []
+	if n is Label:
+		out.append((n as Label).text)
+	for c in n.get_children():
+		out.append_array(_collect_texts_except(c, skip))
 	return out
 
 
