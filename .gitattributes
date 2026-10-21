@@ -1,36 +1,52 @@
 # ---------------------------------------------------------------
 # MedScene .gitattributes
-# 二进制资产一律走 Git LFS，避免仓库在几十次提交后不可用。
-# 修改本文件后需执行：git lfs install && git add .gitattributes
+#
+# LFS 只覆盖「单个几十 MB 起」的资产：3D 源文件、HDRI、EXR、PSD。
+# 小二进制（音频、UI 贴图、截图）**不进 LFS** —— 理由见下方「刻意不走 LFS」段。
+#
+# ⚠️ 本机 LFS 目前**不可用**：git-lfs 3.7.1 已安装，但 filter 与子命令都断在
+#    `C:/Program Files/Git/cmd/git-lfs` 这个 shell 包装上（详见 docs/ENGINE.md §6）。
+#    后果不是静默入库，而是 `git add` 直接失败：
+#      fatal: probe.png: clean filter 'lfs' failed
+#    引入下面任何一类资产之前，先按 ENGINE.md §6 修 PATH，或
+#    `winget install GitHub.GitLFS`。
 # ---------------------------------------------------------------
 
-# --- LFS：3D / 模型 ---
-*.glb   filter=lfs diff=lfs merge=lfs -text
-*.gltf  filter=lfs diff=lfs merge=lfs -text
+# --- LFS：3D 源文件（单个通常 20–200 MB）---
 *.blend filter=lfs diff=lfs merge=lfs -text
 *.fbx   filter=lfs diff=lfs merge=lfs -text
 *.obj   filter=lfs diff=lfs merge=lfs -text
+*.glb   filter=lfs diff=lfs merge=lfs -text
+*.gltf  filter=lfs diff=lfs merge=lfs -text
 
-# --- LFS：贴图 / HDRI ---
-*.png   filter=lfs diff=lfs merge=lfs -text
-*.jpg   filter=lfs diff=lfs merge=lfs -text
-*.jpeg  filter=lfs diff=lfs merge=lfs -text
-*.tga   filter=lfs diff=lfs merge=lfs -text
+# --- LFS：HDRI / 高位深贴图 / 分层源文件 ---
 *.exr   filter=lfs diff=lfs merge=lfs -text
 *.hdr   filter=lfs diff=lfs merge=lfs -text
 *.psd   filter=lfs diff=lfs merge=lfs -text
 *.ktx   filter=lfs diff=lfs merge=lfs -text
 *.basis filter=lfs diff=lfs merge=lfs -text
 
-# --- LFS：字体与音频（音频虽不在本期范围，预先登记）---
-*.ttf   filter=lfs diff=lfs merge=lfs -text
-*.otf   filter=lfs diff=lfs merge=lfs -text
-*.wav   filter=lfs diff=lfs merge=lfs -text
-*.mp3   filter=lfs diff=lfs merge=lfs -text
-*.ogg   filter=lfs diff=lfs merge=lfs -text
-
-# --- LFS：其他大二进制 ---
-*.zip   filter=lfs diff=lfs merge=lfs -text
+# ---------------------------------------------------------------
+# 刻意**不**走 LFS（2026-10-21 决策，理由记在 docs/ENGINE.md §6）
+#
+#   *.png *.jpg *.jpeg *.tga
+#       UI 切图、图标、截图，多数 < 1 MB。走 LFS 是负收益：
+#       克隆方多一道依赖，而 GitHub LFS 免费额度只有 1 GB 存储 / 1 GB 月流量。
+#       本项目的截图输出在 dev/shots/（已 gitignore），不进仓库。
+#
+#   *.wav *.mp3 *.ogg
+#       M20 的 4 个音效合计 < 1 MB（DESIGN_V2 §M20）。为 1 MB 引入一道环境依赖不值。
+#
+#   *.ttf *.otf
+#       本项目用 SystemFont（微软雅黑回退链），字体不打包。
+#
+#   *.zip
+#       构建产物，本应 gitignore 而不是入库。
+#
+# 将来若真引入大贴图（4K png 等），把扩展名加回上面的 LFS 段即可。
+# 规则**可以事后加**（对之后 add 的文件立即生效），
+# 但**不能事后随意删** —— 已入库的 LFS 指针不会因为删规则而还原成实体文件。
+# ---------------------------------------------------------------
 
 # --- 文本：统一换行，避免跨平台 diff 噪声 ---
 *.gd     text eol=lf

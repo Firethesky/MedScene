@@ -162,23 +162,83 @@ Parse Error: Identifier "Interactable" not declared in the current scope
 
 ## 6. Git LFS
 
-`.gitattributes` 已登记 `.glb/.gltf/.blend/.fbx/.obj/.png/.jpg/.exr/.hdr/.psd/.ttf/.wav`
-等二进制走 LFS。**尚未有二进制资产入库，规则已用探针文件验证生效**（M1）。
+### 6.1 现状：装是装了，但用不了
 
-本机 `git lfs` 的可用性依赖 PATH 顺序：系统 Git 的 `C:/Program Files/Git/cmd/git-lfs`
-是一个 shell 脚本包装，git 的 `git lfs` 子命令分发无法执行它，会报
-`'lfs' is not a git command`。已把真实的 `git-lfs.exe`（12.7 MB，来自
-`C:/Program Files/Git/mingw64/bin/`）复制到 `C:/Users/hsyrian/.local/bin/`。
+`git lfs version` 报 `'lfs' is not a git command`，但 git-lfs **确实在机器上**：
 
-由于该目录在 PATH 中排在 `C:/Program Files/Git/cmd` 之后，需要显式前置：
+| 位置 | 大小 | 说明 |
+|---|---|---|
+| `C:/Program Files/Git/mingw64/bin/git-lfs.exe` | 12.7 MB | 真实二进制，Git for Windows 自带 |
+| `C:/Program Files/Git/cmd/git-lfs` | 46 KB | shell 包装脚本，git 的子命令分发执行不了它 |
+| `C:/Users/hsyrian/.local/bin/git-lfs.exe` | 12.7 MB | 10-19 复制的副本 |
+
+全局配置 `filter.lfs.clean = git-lfs clean -- %f` 存在，所以 `git add` 会真的去调 filter。
+
+### 6.2 一个被推翻的结论（2026-10-21 实测）
+
+本节原写「普通的 `git add` / `git commit` 不受影响 —— LFS 过滤器经 `sh` 执行，
+能正确解析那个脚本包装」。**这是错的。** 实测：
+
+```
+$ git add probe.png
+git-lfs filter-process: line 1: git-lfs: command not found
+error: could not read greeting from subprocess 'git-lfs filter-process'
+error: initialization for subprocess 'git-lfs filter-process' failed
+fatal: probe.png: clean filter 'lfs' failed
+```
+
+原因：Git 较新版本起 LFS 走 `filter.lfs.process = git-lfs filter-process` 批处理通道，
+它同样通过 `sh` 找 `git-lfs`，而 PATH 里能匹配到的是 `cmd/git-lfs` 那个包装；
+包装内部再找 `git-lfs` 时形成自指，最终 `command not found`。
+
+**结论：任何匹配 LFS 规则的文件都 `git add` 不进去** —— 是显式失败，不是静默入库。
+显式失败比静默把 100 MB 塞进历史好，但它仍然是一道必须先处理的门。
+
+### 6.3 两种修法
+
+**A. 修 PATH（治本，但只对当前 shell 生效）**
 
 ```bash
 export PATH="/c/Users/hsyrian/.local/bin:$PATH"
-git lfs version      # 正常输出 git-lfs/3.7.1
+git lfs version      # git-lfs/3.7.1
 ```
 
-普通的 `git add` / `git commit` 不受影响 —— LFS 过滤器经 `sh` 执行，能正确解析
-那个脚本包装。只有 `git lfs ls-files`、`git lfs track` 这类**子命令**需要上面的 PATH 前置。
+局限：只对执行过这行的 shell 有效。IDE 的 Git 集成、另开的终端仍然是坏的。
+
+**B. 装 winget 版（治本，全局生效，推荐）**
+
+```bash
+winget install GitHub.GitLFS
+```
+
+装完重开终端，`git lfs version` 应有输出。
+
+### 6.4 当前规则范围（2026-10-21 收敛）
+
+只保留「单个几十 MB 起」的资产：
+
+```
+blend  fbx  obj  glb  gltf        ← 3D 源文件
+exr    hdr  psd  ktx  basis       ← HDRI / 高位深 / 分层源文件
+```
+
+删掉了 `png jpg jpeg tga wav mp3 ogg ttf otf zip`。理由写在 `.gitattributes`
+的注释段里，一句话：**小文件走 LFS 是负收益** —— 克隆方多一道环境依赖，
+而 GitHub LFS 免费额度只有 1 GB 存储 / 1 GB 月流量。
+
+删规则前确认过两件事，所以这次收敛零迁移成本：
+
+1. 仓库历史里**没有**任何 LFS 指针（`git rev-list --all` 逐提交 grep
+   `git-lfs.github.com/spec`，结果为空）；
+2. 已跟踪文件里**没有**匹配旧规则的文件（几何全部由 `build_scene.gd` 程序化生成，
+   `assets/` 只有 `.gitkeep`；截图输出到 `dev/shots/`，已 gitignore）。
+
+删完实测：`probe.png` / `probe.wav` 正常入库（实体字节，不是指针），
+`probe.glb` 仍被拦下（保留的规则依旧悬空，符合预期）。
+
+> **方向性提醒**：规则**可以事后加**（对之后 `git add` 的文件立即生效），
+> 但**不能事后随意删** —— 已入库的 LFS 指针不会因为删规则而还原成实体文件。
+> 这个仓库之所以能随便改，是因为历史上一个 LFS 对象都没有。
 
 ---
 
