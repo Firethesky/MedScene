@@ -28,17 +28,25 @@ func setup(d: Drug, i: int) -> void:
 
 func _ready() -> void:
 	var item: Dictionary = drug.decoy_item() if drug != null else {}
-	# 字号与药盒一致（32）：两盒必须看起来是同一批货，
+	# 样式与药盒完全一致（同一个 `DrugBoxVisual.STYLE`）：两盒必须看起来是同一批货，
 	# 差别只在文字上 —— 那才是「拿错」这件事真实的样子。
 	_label = DrugBoxVisual.build(self, String(item.get("name", "")),
-		String(item.get("spec", "")), index, 32)
+		String(item.get("spec", "")), index)
 
 
 # ------------------------------------------------------------------ 对外查询
 
 ## 标签全文（含换行）。验收用它断言「药名相同、规格不同」。
+##
+## M29 起药名与规格是两个标签（折行需要独立字号），所以这里要把两个都拼上 ——
+## 只返回 `Name` 会让 verify_m18 的「标签含规格」断言在实现正确时反而失败。
 func label_text() -> String:
-	return _label.text if _label != null else ""
+	if _label == null:
+		return ""
+	var spec := get_node_or_null("Spec") as Label3D
+	if spec == null:
+		return _label.text
+	return "%s\n%s" % [_label.text, spec.text]
 
 
 func has_collision() -> bool:

@@ -102,9 +102,12 @@ func kill_flight() -> void:
 ## 「1.5 m 外两行字会糊」——那时盒子旁边没有参照物，糊不糊无所谓。
 ## 现在旁边摆了一盒同药不同规格的形似药，只写名称的话两盒看起来完全一样，
 ## 「药名与规格核对」这条灰色条目就没有依据了。规格必须两边都写，对比才成立。
+##
+## M29：字号与排布交给 `DrugBoxVisual.STYLE`，这里不再传数字。
+## 药名与规格拆成两个标签（折行 + 独立字号），见 `DrugBoxVisual` 的注释。
 func _build_visual() -> void:
 	DrugBoxVisual.build(self, drug.name if drug != null else "",
-		drug.spec if drug != null else "", index, 32)
+		drug.spec if drug != null else "", index)
 
 	# 命中体比模型大一圈（M5 的代理体思路）：2 m 外仍能稳定对准
 	var cs := CollisionShape3D.new()

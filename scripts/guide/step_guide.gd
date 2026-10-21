@@ -317,7 +317,9 @@ func _build_marker(n: String, primary: bool) -> Dictionary:
 
 	var l := Label3D.new()
 	l.name = "Text"
-	l.font = MedFont.system_font(500)
+	# M29：距离场字形。指引标记是 billboard，正视与斜看的字形密度差在 75° FOV 下
+	# 会被放大成「转一点反而清楚」，与药盒标签同源。
+	l.font = MedFont.system_font(500, true)
 	# 字号按「2–3 m 外要能读」定，不是按近距离好看定：
 	# 48 × 0.0014 = 6.7 cm 字高，2.5 m 处约 23 px（1080p）。
 	# M15 的名称标签是 3.2 cm，那是对准后才出现的近距离标签，两者不是同一场景。

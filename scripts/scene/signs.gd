@@ -29,7 +29,9 @@ const SIGNS := [
 		"fg": Color(0.10, 0.09, 0.05),
 		"title": "高警示药品",
 		"body": "请双人核对",
-		"title_size": 52,
+		# M29：5 字标题 × 0.0936 = 0.468 m 会撑出 0.42 m 面板；
+		# 48 × 0.0017 = 0.408 m 刚好留 6 mm 边距。实测 32.6 px（1.76 m 处）。
+		"title_size": 48,
 		"title_px": 0.0017,
 		"body_size": 38,
 		"body_px": 0.0014,
@@ -45,8 +47,10 @@ const SIGNS := [
 		"fg": Color(0.86, 0.93, 0.95),
 		"title": "用药交代",
 		"body": "餐前还是餐后 · 整粒还是掰开\n有没有过敏 · 有没有在吃别的药\n\n发药不是把药递出去，是教会患者怎么用",
+		# M29：标题 52 × 0.0018 = 0.0936 m，3.08 m 处 21.4 px（判据 ≥ 20 px）。
+		# 原来 0.0017 时只有 20.0 px，正好压在判据线上，镜头稍有偏移就掉到线下。
 		"title_size": 52,
-		"title_px": 0.0017,
+		"title_px": 0.0018,
 		"body_size": 38,
 		"body_px": 0.0016,
 		"title_dy": 0.245,
@@ -96,12 +100,15 @@ func _build_sign(row: Dictionary) -> void:
 ## 裸机导出可能缺字，见 DESIGN_V2 §5.2-B3）。
 ##
 ## 不 billboard：标识是贴在墙上的，跟着相机转就不是「贴」了。
+##
+## M29：距离场字形。标识距视点约 3 m，标题 52 × 0.0017 = 8.8 cm 在 1080p 上
+## 只有 21 px，位图字形在这个尺度下正视发糊（需求 §7.2 点名的三处之一）。
 func _make_label(n: String, text: String, font_size: int, pixel: float,
 		color: Color, dy: float) -> Label3D:
 	var l := Label3D.new()
 	l.name = n
 	l.text = text
-	l.font = MedFont.system_font(500)
+	l.font = MedFont.system_font(500, true)
 	l.font_size = font_size
 	l.pixel_size = pixel
 	l.modulate = color

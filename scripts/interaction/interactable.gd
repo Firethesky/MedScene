@@ -118,8 +118,11 @@ func build_label() -> void:
 ##
 ## M16 起字体链收进 MedFont：UI Theme、3D 名称标签、步骤指引三处共用一份，
 ## 改字体只改一个地方。这里保留方法壳，因为它是这个类的公开契约。
+##
+## M29：3D 名称标签一律走距离场字形。名称标签是 billboard + 8 px 描边，
+## 位图字形在 1.3 m 处被缩小到 18 px 时边缘会糊；距离场与视角、距离无关。
 func _system_font() -> SystemFont:
-	return MedFont.system_font()
+	return MedFont.system_font(400, true)
 
 
 ## 当前标签（无则 null），供验收读取

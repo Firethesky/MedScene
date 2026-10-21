@@ -110,18 +110,20 @@ func _check_decoys() -> void:
 			continue
 		var dp: Vector3 = (d as Node3D).global_position
 		var dx: float = dp.x - b.global_position.x
-		if absf(dx - 0.15) > 0.005 or absf(dp.y - b.global_position.y) > 0.005 \
+		if absf(dx - 0.19) > 0.005 or absf(dp.y - b.global_position.y) > 0.005 \
 				or absf(dp.z - b.global_position.z) > 0.005:
 			bad_pos += 1
 		var drug: Resource = b.get("drug")
-		var txt: String = String(d.call("label_text"))
+		# M29 起药名按剂型折行（「阿莫西林 / 胶囊」），断言必须先去换行再比 ——
+		# 否则实现正确时这条也会红（看起来像「标签缺药名」）。
+		var txt: String = String(d.call("label_text")).replace("\n", "")
 		if not txt.contains(String(drug.get("decoy_name"))) \
 				or not txt.contains(String(drug.get("decoy_spec"))):
 			bad_label += 1
 		# 形似点必须成立：规格不同，否则「药名与规格核对」的灰色条目没有依据
 		if String(drug.get("decoy_spec")) == String(drug.get("spec")):
 			same_spec += 1
-	_expect(bad_pos == 0, "形似药在目标药右侧 0.15 m、同高同深", "错位 %d 个" % bad_pos)
+	_expect(bad_pos == 0, "形似药在目标药右侧 0.19 m、同高同深", "错位 %d 个" % bad_pos)
 	_expect(bad_label == 0, "标签同时含药名与规格", "缺项 %d 个" % bad_label)
 	_expect(same_spec == 0, "每味药的形似药规格都不同（形似点成立）", "%d 个相同" % same_spec)
 
@@ -137,7 +139,10 @@ func _check_decoys() -> void:
 
 ## 对准形似药 → 没有目标、没有提示。
 ##
-## 先关掉吸附：形似药距目标药只有 0.15 m（约 2.6°），吸附环正好能把它拽过去。
+## 先关掉吸附：M29 前形似药距目标药只有 0.15 m（约 6.6°），落在外环边缘，
+## 吸附能把「对准形似药」拽成「对准真药」——那不是形似药可交互，是吸附在帮忙。
+## M29 盒宽放大到 0.18 后偏移改为 0.19 m（约 8.4°），已超出吸附环，
+## 但这条断言仍然显式关吸附：判据不能依赖另一个模块的数值。
 ## 那不是「形似药可交互」，是「吸附帮你去拿旁边那个对的」—— 两件事必须分开验，
 ## 否则这条断言会被吸附救活，永远测不出形似药自己是不是可交互的。
 func _check_decoy_gate() -> void:

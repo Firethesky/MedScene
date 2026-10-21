@@ -19,10 +19,16 @@ extends Node3D
 ## 免得多一个需要和 SPACE.md 同步维护的坐标常量
 const RX_PAPER_OFFSET := Vector3(-0.60, 0.012, 0.0)
 
-## 形似药相对目标药的横向偏移（M18）。
-## 0.15 m：两盒各 0.13 m 宽，中间留 2 cm 缝 —— 够近才像「拿错」，够开才看得出是两个盒子。
+## 形似药相对目标药的横向偏移（M18 / M29）。
+## 0.19 m：两盒各 0.18 m 宽（M29 放大），中间留 1 cm 缝 ——
+## 够近才像「拿错」，够开才看得出是两个盒子。
 ## 往 +X 偏是因为格位标签板在 -0.24 处（`build_scene.gd` 的 LabelPlate），往左会压住它。
-const DECOY_OFFSET_X := 0.15
+const DECOY_OFFSET_X := 0.19
+
+## 暂存区三盒的横向间距（M10 定 0.14，M29 随盒宽放大改 0.20）。
+## 判据是「大于盒宽」：盒宽 0.18 时间距 0.14 会让三盒互相压住，
+## 远看是一坨白块 —— 正是 M10 当年写「间距必须大于盒宽」要避免的现象。
+const STAGING_PITCH := 0.20
 
 const PLACE_ARC := 0.16
 const DELIVER_ARC := 0.24
@@ -166,7 +172,7 @@ func _rebuild_boxes() -> void:
 		b.setup(d, i)
 		# 暂存区按序号排开：三盒飞到同一个点会完全重叠，
 		# 远看是一坨白方块，近看是 z-fighting
-		b.staging_pos = _anchor("DrugStaging") + _row_offset(i, rx.drugs.size(), 0.14)
+		b.staging_pos = _anchor("DrugStaging") + _row_offset(i, rx.drugs.size(), STAGING_PITCH)
 		b.flight_time = pick_time
 		add_child(b)
 		# 盒底贴着层板：锚点给的是层板高度，盒子的原点在几何中心
