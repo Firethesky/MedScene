@@ -24,6 +24,7 @@ EventBus="*res://scripts/autoload/event_bus.gd"
 Director="*res://scripts/autoload/director.gd"
 InputRouter="*res://scripts/autoload/input_router.gd"
 Quality="*res://scripts/autoload/quality.gd"
+AudioCue="*res://scripts/autoload/audio_cue.gd"
 
 [debug]
 
@@ -63,6 +64,11 @@ ui_click={
 debug_reset={
 "deadzone": 0.2,
 "events": Array[InputEvent]([Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":82,"physical_keycode":82,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
+])
+}
+toggle_mute={
+"deadzone": 0.2,
+"events": Array[InputEvent]([Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":4194335,"physical_keycode":4194335,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
 ])
 }
 

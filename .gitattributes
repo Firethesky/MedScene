@@ -59,3 +59,4 @@
 *.csv    text eol=lf
 *.json   text eol=lf
 *.shader text eol=lf
+*.py     text eol=lf

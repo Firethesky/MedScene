@@ -307,6 +307,9 @@ func _arrange_on_scan_area() -> void:
 	if gen != _gen:
 		return
 	_pulse(base + Vector3(0.0, 0.01, 0.0), PulseRing.DEFAULT_COLOR, 0.08, 0.26, 0.45)
+	# M20：落位音与扩散环同一时刻。两者都是「落定了」的反馈，
+	# 差一帧就会被听成两件事
+	EventBus.drug_placed.emit()
 
 
 ## 交付：药品飞向窗口，患者同时滑出（M9 订阅 step_leaving 做那一半）
@@ -326,6 +329,8 @@ func _deliver() -> void:
 	await get_tree().create_timer(deliver_time + 0.1).timeout
 	if gen != _gen:
 		return
+	# M20：交付音在销毁之前发。销毁之后再发就是「场景里什么都没有时响一声」
+	EventBus.drug_delivered.emit()
 	for b in _boxes:
 		if is_instance_valid(b):
 			b.queue_free()

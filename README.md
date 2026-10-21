@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | **M1–M19 全部完成**（第二轮 M13–M19 已落地；M20 音效、M21 集成验收未开工） |
+| 当前阶段 | **M1–M20 全部完成**（第二轮 M13–M20 已落地；M21 集成验收未开工） |
 
 ---
 
@@ -507,11 +507,12 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M17 | 患者身份可见：叫号面板 SubViewport 两态 | 40 | `docs/IDENTITY.md` |
 | M18 | 形似药与静态标识（背景证据，不制造错误分支） | 25 | `docs/EVIDENCE.md` |
 | M19 | 科普 UI：用药交代面板 + 本轮复盘页 | 84 | `docs/REVIEW.md` |
+| M20 | 音效：4 个步骤级提示音 + `AudioCue` + F4 静音 | 69 | `docs/AUDIO.md` |
 
-> 回归命令（M1–M19 共 19 个脚本，全部「失败 0 项」）：
+> 回归命令（M1–M20 共 20 个脚本，全部「失败 0 项」）：
 > ```bash
 > GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
-> for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
+> for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 >   "$GODOT" --headless --path . --script res://dev/tools/verify_m$m.gd
 > done
 > ```
@@ -556,9 +557,50 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 ---
 
+## M20 验收结果（音效）
+
+| 验收项 | 结果 |
+|---|---|
+| 4 个音效在对应步骤各触发一次 | ✅ call / beep×2 / place / deliver 逐条走真实信号链路验证；`idle` 切换不响 |
+| 复盘阶段零触发 | ✅ 直接 emit 四条信号（绕过 Phase 闸）仍全不响；`play()` 也返回 false |
+| 无 BGM、无人声 | ✅ 全场景 4 个 `AudioStreamPlayer`、0 个 3D、无循环、音源全在 `audio/sfx/` 白名单内 |
+| 静音开关生效且不影响流程 | ✅ F4 切换总线 mute + 标志位；静音时 `request(call)` 仍被接受 |
+| 导出包内含音频资源 | ✅ 四个 wav + `audio_cue.gd` + `default_bus_layout.tres` 均在 PCK 路径表内 |
+
+> 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m20.gd`（69 项断言）
+> 重新生成素材：`python dev/tools/build_sfx.py`
+> 人工试听：`"$RENDER" --path . res://dev/dev_m20.tscn`（K/L/M/N 逐个触发，F4 静音）
+>
+> 三处落地判断：**音效改为程序化合成**（方案原写 CC0 筛选；合成能精确满足时长/峰值/低频三条硬指标，
+> 且零许可证负担、零网络依赖）、**音量只由素材峰值决定**（总线与播放器都是 0 dB，
+> 避免「调音量有两个地方可改」）、**复盘阶段在 `AudioCue.play()` 里挡**
+> （Phase 闸拦不住直接 emit 信号）。
+>
+> 一个真坑：**Godot 4.7 默认把 WAV 压成 QOA**（`format == 3`，有损），
+> 验收想解析 PCM 峰值会读到无意义字节。四个文件合计 70 KB，压缩毫无收益，
+> 已把 `.import` 的 `compress/mode` 改回 `0`（PCM）。
+
+**M20 交付物**
+
+| 文件 | 说明 |
+|---|---|
+| `dev/tools/build_sfx.py` | 音效生成器：合成 + 高通 + 归一化 + 参数校验表 |
+| `audio/sfx/{call,beep,place,deliver}.wav` | 4 个 16-bit PCM 单声道素材（合计 70 KB） |
+| `audio/sfx/*.wav.import` | 导入设置（`compress/mode=0`，关掉 QOA 压缩） |
+| `scripts/autoload/audio_cue.gd` | 信号 → 音效映射表、F4 静音、复盘静音、计数接口 |
+| `default_bus_layout.tres` | Master + SFX 两条总线 |
+| `scripts/autoload/event_bus.gd` | 新增 `drug_placed` / `drug_delivered` |
+| `scripts/business/station.gd` | 在落位/交付完成的时刻发上述信号 |
+| `dev/tools/setup_project_baseline.gd` | 新增 `toggle_mute`(F4) 输入映射 |
+| `dev/dev_m20.tscn` / `.gd` | 人工试听场景：K/L/M/N 触发、F4 静音 |
+| `dev/tools/verify_m20.gd` | 69 项断言（含素材 PCM 参数回读） |
+| `docs/AUDIO.md` | 四个音效的设计理由、接线、总线、三个坑 |
+| `assets/ASSETS.md` | 资产登记表（当前无第三方资产） |
+
+---
+
 ## 待办
 
 | 模块 | 内容 | 前置约束 |
 |---|---|---|
-| M20 | 4 个步骤级音效 + `AudioCue` + F4 静音 | 音频已不挂 LFS（2026-10-21 处置），可直接入库，无前置阻塞 |
-| M21 | 全链路联调、性能复测、导出、讲稿 v2、三轮彩排 | 复盘页字数需实测「扫一眼能不能读完」，讲稿写死「复盘讲解上限 90 s」 |
+| M21 | 全链路联调、性能复测、导出、讲稿 v2、三轮彩排 | 复盘页约 90 字需实测「扫一眼能不能读完」；音效要在真实音箱上听一遍；讲稿写死「复盘讲解上限 90 s」 |

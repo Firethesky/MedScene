@@ -100,6 +100,12 @@ func _setup_actions() -> void:
 	# 触发 Director.reset()，用于 M8 的复位验收与演示现场的应急重置
 	_custom_action("debug_reset", [_key(KEY_R)])
 
+	# --- 音频（M20）---
+	# F4 静音开关。演示现场如果投影仪的音频输出有啸叫或延迟，
+	# 需要在**不中断流程**的前提下关掉音效 —— 所以不进 UI，是一个全局热键。
+	# 唯一的消费者是 AudioCue（Autoload），它订阅这个动作。
+	_custom_action("toggle_mute", [_key(KEY_F4)])
+
 	# --- Godot 标准 UI 动作 ---
 	# 引擎自带完整绑定（含手柄）。这里只做「缺失则补」，绝不 erase 重建 ——
 	# 重建会把引擎默认的手柄绑定一起丢掉，属于静默降级。
