@@ -170,7 +170,7 @@ func _check_decoys() -> void:
 ## 否则这条断言会被吸附救活，永远测不出形似药自己是不是可交互的。
 func _check_decoy_gate() -> void:
 	print("[门禁] 对准形似药不出提示")
-	_director.call("jump_to", 4, "M18 验收")   # PICK_DRUGS：药盒全部可用
+	_director.call("jump_to", int(_director.call("step_index", "PICK")), "M18 验收")  # 药盒全部可用
 	await process_frame
 	var decoy: Node3D = _station.call("decoy_for", 0) as Node3D
 	if decoy == null:
@@ -289,7 +289,7 @@ func _check_anchors() -> void:
 
 func _check_regression() -> void:
 	print("[回归] 形似药没有抢走药盒的交互")
-	_director.call("jump_to", 4, "M18 验收")
+	_director.call("jump_to", int(_director.call("step_index", "PICK")), "M18 验收")
 	await process_frame
 	var boxes: Array = _station.call("drug_boxes")
 	var avail := 0

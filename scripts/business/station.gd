@@ -78,6 +78,7 @@ func _ready() -> void:
 	EventBus.step_changed.connect(_on_step_changed)
 	EventBus.step_leaving.connect(_on_step_leaving)
 	EventBus.round_reset.connect(_on_round_reset)
+	EventBus.checkout_started.connect(_on_checkout_started)
 	_update_equipment(int(Director.current_step))
 
 
@@ -90,30 +91,33 @@ func _build_proxies() -> void:
 		{Director.Step.IDLE: &"call"},
 		{Director.Step.IDLE: "叫号"})
 
-	# 处方单：患者就位后接单；交付步再按一次 = 告知用药（M14）
+	# 纸质清单（第三轮）：第 4 步点它取单，第 5 步再点它放下 = 核对完成。
 	#
-	# 为什么复用处方单而不新增「交代卡」：台面已经 5 件设备 + 16 件道具，
-	# 再加一件会更挤，且需求 §8 明确「不得成为新的交互点」。
-	# 因果上也更顺：这张纸是「读处方 → 告诉患者」，不是凭空冒出来的东西。
+	# V2 里这张纸承担的是「接单 + 告知用药」两个动作；第三轮把告知用法挪给了
+	# 窗台上的喇叭（M26），纸只负责清单。所以它现在绑定的是 4/5 两步，
+	# 不再出现在交付步。
 	#
-	# 一个代理两个步骤两个动作，正是 StepProxy 存在的理由（扫描仪同理）。
-	# 交付步两个代理同时可用（处方单 / 交付区），指引要分主次 —— 那是 M16 的事。
+	# M24 会把「举起 / 放下」做成真正的三态（窗台 / 桌面 / 举起）；
+	# 在那之前，两次点击都发生在窗台的同一张纸上 —— 步骤能走通，观感是临时的。
 	_rx_proxy = _proxy("RxPaperHit", _anchor("DeliveryArea") + RX_PAPER_OFFSET + Vector3(0.0, 0.03, 0.0),
-		Vector3(0.20, 0.10, 0.15), _rx_mat, "处方单",
-		{Director.Step.PATIENT_ARRIVE: &"receive_rx", Director.Step.DELIVER: &"counsel"},
-		{Director.Step.PATIENT_ARRIVE: "接单", Director.Step.DELIVER: "告知用药"})
+		Vector3(0.20, 0.10, 0.15), _rx_mat, "纸质清单",
+		{Director.Step.TAKE_RX: &"receive_rx", Director.Step.VERIFY_ID: &"paper_down"},
+		{Director.Step.TAKE_RX: "取清单", Director.Step.VERIFY_ID: "放下清单"})
 
-	# 扫描仪：一个物件、两个步骤、两个动作
+	# 扫描仪：第 6 步的结束动作「扫描出库并打包」。
+	# 第三轮把 V2 的「放入扫描区 + 扫描出库」两格合并成这一处，
+	# 三阶段时序（飞行 / 扫描 / 打包）由 M27 补齐；现在按一次即完成。
 	_beam_proxy = _proxy("ScannerHit", _anchor("Scanner"), Vector3(0.38, 0.24, 0.30),
 		_glow("Equipment/ScannerBeam/Mesh"), "扫描仪",
-		{Director.Step.SCAN_RX: &"scan_rx", Director.Step.CHECKOUT_SCAN: &"checkout"},
-		{Director.Step.SCAN_RX: "扫描处方", Director.Step.CHECKOUT_SCAN: "扫描出库"})
+		{Director.Step.PICK: &"checkout"},
+		{Director.Step.PICK: "扫描出库并打包"})
 
-	# 扫描区：清单勾满后（进入 PLACE_ON_SCANNER）才可交互
+	# 扫描区：第三轮不再有独立动作（放入扫描区已并入出库）。
+	# 保留代理节点是为了 M27 的打包动画有一个可寻址的落点；
+	# actions 为空 = 永远不可交互，射线不会停在它上面。
 	_proxy("ScanAreaHit", _anchor("ScanArea") + Vector3(0.0, 0.04, 0.0),
 		Vector3(0.36, 0.12, 0.28), _glow("Equipment/ScanZone/Mesh"), "扫描区",
-		{Director.Step.PLACE_ON_SCANNER: &"place_drugs"},
-		{Director.Step.PLACE_ON_SCANNER: "放入扫描区"})
+		{}, {})
 
 	# 交付区：窗口台面
 	_proxy("DeliveryHit", _anchor("DeliveryArea") + Vector3(0.0, 0.04, 0.0),
@@ -233,19 +237,23 @@ func _slot_pos(slot: int) -> Vector3:
 func _on_step_changed(step: int, _payload: Dictionary) -> void:
 	_update_equipment(step)
 	match step:
-		Director.Step.PICK_DRUGS:
-			# 取药步自动展开清单，但**被动**展开：不占 UI 锁。
-			# 占锁就转不了身，而取药恰恰要转身面向药柜。
+		Director.Step.TAKE_RX:
+			# 接单：清单面板（M24 起转 dev-only）被动展开，不占 UI 锁。
+			# 占锁就转不了身，而取药要转身面向药柜。
 			EventBus.panel_requested.emit(&"checklist", true, true)
-			_flash_beam()          # 扫描处方完成
-			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0), PulseRing.DEFAULT_COLOR, 0.10, 0.40, 0.55)
-		Director.Step.PLACE_ON_SCANNER:
-			EventBus.panel_requested.emit(&"checklist", false, true)
-		Director.Step.CHECKOUT_SCAN:
-			_arrange_on_scan_area()
+		Director.Step.PICK:
+			# 取药步保持清单可见（第三轮它是纸，不是面板；这里只管 dev 面板）
+			EventBus.panel_requested.emit(&"checklist", true, true)
+			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0),
+				PulseRing.DEFAULT_COLOR, 0.10, 0.40, 0.55)
 		Director.Step.DELIVER:
-			_flash_beam()          # 扫描出库完成
-			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0), Color(0.86, 0.94, 1.0), 0.10, 0.44, 0.55)
+			# 第三轮：扫描打包在进入交付前已经完成，这里只做视觉收尾。
+			# **归位不在这里** —— 它由 `checkout_started` 触发（玩家按扫描台那一刻）。
+			# 两处都调会让落位音响两次（实测：place 计数 2）。
+			EventBus.panel_requested.emit(&"checklist", false, true)
+			_flash_beam()
+			_pulse(_anchor("Scanner") + Vector3(0.0, 0.12, 0.0),
+				Color(0.86, 0.94, 1.0), 0.10, 0.44, 0.55)
 		_:
 			pass
 
@@ -253,6 +261,10 @@ func _on_step_changed(step: int, _payload: Dictionary) -> void:
 func _on_step_leaving(step: int) -> void:
 	if step == Director.Step.DELIVER:
 		_deliver()
+
+
+func _on_checkout_started() -> void:
+	_arrange_on_scan_area()
 
 
 func _on_round_reset() -> void:
@@ -271,11 +283,13 @@ func _update_equipment(step: int) -> void:
 	# 处方单：交付步亮起来，提示「这张纸现在还有用」（告知用药是可选但推荐的动作）。
 	# M16 的箭头会进一步指向它，这里只是让它在台面上不显得是张死纸。
 	if _rx_proxy != null:
-		_rx_proxy.base_energy = 1.2 if step == Director.Step.DELIVER else 0.0
+		_rx_proxy.base_energy = 1.2 if (step == Director.Step.TAKE_RX
+			or step == Director.Step.VERIFY_ID) else 0.0
 
 
 func _beam_base(step: int) -> float:
-	return 1.1 if step == Director.Step.SCAN_RX or step == Director.Step.CHECKOUT_SCAN else 0.45
+	# 取药步亮（提示「扫这里出库」），交付步保持亮（刚扫完）
+	return 1.1 if step == Director.Step.PICK or step == Director.Step.DELIVER else 0.45
 
 
 ## 灯带闪一下（T10.6 的「灯光/微动画」）。

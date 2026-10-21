@@ -91,7 +91,7 @@ func _build_objects() -> void:
 		{"id": &"cube_a", "prompt": "取药 A", "pos": Vector3(-1.10, 1.20, -1.20),
 			"size": 0.20, "step": -1, "proxy": 0.30},
 		{"id": &"cube_b", "prompt": "扫描处方", "pos": Vector3(-0.40, 1.20, -1.20),
-			"size": 0.20, "step": Director.Step.PICK_DRUGS, "proxy": 0.30},
+			"size": 0.20, "step": Director.Step.PICK, "proxy": 0.30},
 		{"id": &"cube_c", "prompt": "放入扫描区", "pos": Vector3(0.40, 1.20, -1.20),
 			"size": 0.20, "step": -1, "proxy": 0.30},
 		{"id": &"tiny", "prompt": "小药盒", "pos": Vector3(1.10, 1.20, -2.05),

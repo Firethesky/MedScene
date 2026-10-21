@@ -28,7 +28,7 @@ const SFX_PATHS := {
 
 const BUS_NAME := &"SFX"
 
-## Director.Step.CALL_PATIENT 的数值。在 `_ready` 里从 Director 读，
+## Director.Step.CALL 的数值。在 `_ready` 里从 Director 读，
 ## 不硬编码 —— 但也不在编译期引用 `Director.Step`：
 ## 本文件是 Autoload，编译顺序早于其他单例，写死枚举路径容易在
 ## `--script` 模式下连带编译失败（M5 踩过同类问题）。
@@ -44,7 +44,7 @@ var _muted := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_step_call_patient = int(Director.Step.CALL_PATIENT)
+	_step_call_patient = int(Director.Step.CALL)
 
 	var bus_index := AudioServer.get_bus_index(BUS_NAME)
 	if bus_index < 0:

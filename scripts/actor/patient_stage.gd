@@ -87,7 +87,7 @@ func is_head_on_screen(cam: Camera3D, head: Vector3) -> bool:
 # ---------------------------------------------------------------- 生命周期
 
 func _on_step_changed(step: int, _payload: Dictionary) -> void:
-	if step == Director.Step.CALL_PATIENT:
+	if step == Director.Step.CALL:
 		_spawn()
 
 
@@ -140,7 +140,7 @@ func _on_actor_arrived() -> void:
 	set_process(guidance_enabled)
 	# 只在流程确实还在等患者时才推进 —— 复位打断滑入后，到位回调仍会来，
 	# 那时 current_step 已经不是 CALL_PATIENT 了，不能再推。
-	if Director.current_step == Director.Step.CALL_PATIENT:
+	if Director.current_step == Director.Step.CALL:
 		Director.request(&"patient_arrived")
 
 

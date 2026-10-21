@@ -20,6 +20,22 @@ extends Node
 ## payload: Dictionary，步骤相关的附加数据，无数据时传 {}
 signal step_changed(step: int, payload: Dictionary)
 
+## 流程走了分支（第三轮 · 第 5 步的拦截出口）。
+##
+## 为什么要单独一条信号而不是从 step_changed 里猜：拦截会回到 IDLE，
+## 与「正常交付回到待机」在 step_changed 上完全一样。
+## 复盘（M32）与音效（M31）都需要知道「这一轮是被拦下来的」。
+## 玩家在取药步按了扫描台（`checkout`）。M22 起「放入扫描区」不再是独立步骤，
+## 药盒的归位与落位音必须由这个动作触发 —— 否则流程能走完，但三盒药会一直留在暂存区。
+## M27 会把这里扩成「飞行 → 扫描 → 打包」三段。
+signal checkout_started
+
+signal step_branched(branch: StringName)
+
+## 错药放回柜台（第三轮 · M25 消费）。
+## Director 只负责「这一步允许放回」，把盒子飞回格位是 Station 的事。
+signal drug_returned()
+
 ## 已确认离开某一步，但新步骤尚未进入（M8 提供，M9 使用）
 ##
 ## 与 step_changed 的区别在「交付」这一步上才看得出来：
@@ -131,7 +147,7 @@ signal drug_delivered()
 ## side:   0 = 目标在画面内（3D 标记已由 StepGuide 自己画）；-1 左 / +1 右 = 目标在画面外，
 ##         由 HUD 在屏幕边缘画箭头 + text
 ## text:   动作文案（「扫描处方」「取药（第 2/3 盒）」），HUD 负责补「◀ 转身 · 」这类方位词
-## target_is_patient: 本步目标就是患者本人（CALL_PATIENT）
+## target_is_patient: 本步目标就是患者本人（CALL）
 ##
 ## **target_is_patient 是给 HUD 用的优先级依据**：患者不在画面时 M9 也会发
 ## `patient_offscreen_changed`，两条引导会指同一个方向。规则是「当前步骤目标 == 患者时，

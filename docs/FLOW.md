@@ -360,3 +360,96 @@ M14 阶段**还没有复盘页**（M19 才做）。所以：
 这是刻意的分阶段结果，不是遗漏。验收脚本用 `dismiss_review()` 显式关页，
 等价于 M19 落地后玩家按 F。**若在 M19 之前要演示**，必须记得每轮结束后按一次 F，
 否则第二次叫号按不动 —— 现场排查时先看 `phase`。
+
+---
+
+## 12. 第三轮流程内核（M22）：一步多出口与并发格
+
+第三轮把 8 步的内容重排了，并第一次给流程加了**分支**与**并发**。
+本节只讲内核；物件侧（纸、喇叭、打包）分别在 M24 / M26 / M27。
+
+### 12.1 八步与出口
+
+| # | 枚举 | 中文 | 出口动作 → 下一步 |
+|---|---|---|---|
+| 1 | `IDLE` | 待机 | `call` → 2 |
+| 2 | `CALL` | 叫号 | `patient_arrived` → 3 |
+| 3 | `ARRIVE` | 患者就位 | `rx_placed` → 4（自动） |
+| 4 | `TAKE_RX` | 取清单 | `receive_rx` → 5 |
+| 5 | `VERIFY_ID` | 核对姓名 | `paper_down` → 6；`intercept` → 1 |
+| 6 | `PICK` | 取药 | `checkout` → 8；`return_drug` 原地 |
+| 7 | `NOTIFY` | 告知用法 | 并发格，无独立出口 |
+| 8 | `DELIVER` | 交付 | `deliver` → 1；`counsel` 原地 |
+
+**两处与方案原文不同，都是实施时发现的**：
+
+1. **第 3 步的出口是 `rx_placed`（自动），不是 `receive_rx`。**
+   方案表把第 3、4 步的出口都写成 `receive_rx` —— 一个动作不可能结束两步。
+   按需求 §3.1「患者走到窗口，把纸质清单放窗台」的语义，第 3 步本来就该自动结束。
+2. **第 6 步直接落到第 8 步，不是第 7 步。**
+   方案表写 `checkout → 7`，但同一份方案又规定「第 8 步是 current、第 7 步是并发格」。
+   按并发声明落地，`checkout` 之后 current 必须是 `DELIVER`。
+
+### 12.2 `accept` 从数组变成映射
+
+```
+V2:  FLOW[DELIVER]  = { accept: [deliver], in_place: [counsel], next: IDLE }
+V3:  FLOW[VERIFY_ID] = { accept: { paper_down: PICK, intercept: IDLE } }
+```
+
+第 5 步有两个出口，单线结构在这里第一次不成立。
+把分支写进迁移表，而不是在业务层写 `if name_mismatch` —— 后者等于把流程规则
+复制到 `Station` 或 `Speaker` 里，违反第一轮定下的「流程只走 `request()`」。
+
+`in_place` 保留（M14 起）：取药步的 `return_drug`、交付步的 `counsel` 接受但不迁移。
+
+### 12.3 并发格与步骤条
+
+```gdscript
+const CONCURRENT := { Step.DELIVER: [Step.NOTIFY] }
+```
+
+`current_step` 仍是单一值 —— 不变式全部保留。第 8 步是 current、第 7 步是并发格：
+结束本轮的是交付，告知是可选的。
+
+- `allowed_actions()` = 当前步的 accept + in_place，**再加并发步的**。
+  于是交付之前「告知用法」一直可用，不需要先告知再交付。
+- `step_changed` 的 payload 多了 `concurrent` 数组。
+- 步骤条是文字式的（`N / 8`），没有格子可点亮，所以并发时数字位显示 **`7·8 / 8`**。
+  只显示 8 的话，观众永远不会看到「告知用法」作为一个步骤存在过。
+
+### 12.4 守卫：表里写了 ≠ 此刻可用
+
+`_guard(action)` 目前只拦一个动作：`intercept` 在姓名相符时不可用。
+守卫加在 `allowed_actions()` 一处，`StepProxy` 的提示、`Interactor` 的吸附、
+`StepGuide` 的目标会**同时**跟着变 —— 三者都问这一个接口。
+
+`_name_mismatch` 现在是 `debug_set_name_mismatch()` 驱动的临时开关，
+M23 会用 `RoundIdentity.name_match` 替换它。
+
+### 12.5 分支事实记在轮次记录里，不记在 Director 里
+
+拦截 → 待机 会在同一帧 `_archive_round()` + `_cleanup_round()`。
+任何 Director 侧的临时标记都会在那两处被清掉 —— 实测表现是
+「拦截成功，但 `branch_taken()` 返回空」。所以 `RoundRecord` 现在有 `intercepted` 字段，
+`branch_taken()` 同时看 `_record` 与已归档的 `_last_record`。
+
+`step_branched(branch)` 单独一条信号：拦截与正常交付在 `step_changed` 上都回到 IDLE，
+分不出来；复盘（M32）与音效（M31）需要知道这一轮是被拦下来的。
+
+### 12.6 过渡状态（M24 / M26 / M27 之前）
+
+| 缺口 | 现在的临时表现 | 由谁补 |
+|---|---|---|
+| 纸质清单没有三态 | 第 4、5 步各点一次窗台上的同一张纸 | M24 |
+| 没有喇叭 | `counsel` 没有物件可发；第 7 步只能由 `request()` 驱动 | M26 |
+| 扫描打包没有三阶段 | 按一次扫描仪即完成，盒子在进入交付时归位 | M27 |
+| 第 3 步没有放纸动画 | 进入第 3 步后停 0.5 s 自动前进（`RX_PLACE_DELAY`） | M24 |
+
+演示时可以走完整轮（不点喇叭也能交付），但第 5 步的「举起」只是两次点击，
+观感是临时的。
+
+### 12.7 验收
+
+`dev/tools/verify_m22.gd` **58 项断言全过**，全部通过 `Director.request()` 直接驱动，
+不点 3D 物件 —— 物件级的联调属于 M33。

@@ -103,15 +103,15 @@ func _on_proxy_interact(_node: Node) -> void:
 	match Director.current_step:
 		Director.Step.IDLE:
 			Director.request(&"call")
-		Director.Step.PATIENT_ARRIVE:
+		Director.Step.ARRIVE:
 			Director.request(&"receive_rx")
-		Director.Step.SCAN_RX:
+		Director.Step.TAKE_RX:
 			Director.request(&"scan_rx")
-		Director.Step.PICK_DRUGS:
+		Director.Step.PICK:
 			_take_next_drug()
-		Director.Step.PLACE_ON_SCANNER:
+		Director.Step.PICK:
 			Director.request(&"place_drugs")
-		Director.Step.CHECKOUT_SCAN:
+		Director.Step.DELIVER:
 			Director.request(&"checkout")
 		Director.Step.DELIVER:
 			Director.request(&"deliver")
@@ -146,7 +146,7 @@ func _sync_proxy() -> void:
 	if _proxy == null:
 		return
 	var step: int = Director.current_step
-	_proxy.collision_layer = (0 if step == Director.Step.CALL_PATIENT
+	_proxy.collision_layer = (0 if step == Director.Step.CALL
 		else Interactable.LAYER_MASK)
 	_proxy.prompt_text = _prompt_for(step)
 	_interactor.call("refresh")
@@ -156,15 +156,15 @@ func _prompt_for(step: int) -> String:
 	match step:
 		Director.Step.IDLE:
 			return "叫号"
-		Director.Step.PATIENT_ARRIVE:
+		Director.Step.ARRIVE:
 			return "接单"
-		Director.Step.SCAN_RX:
+		Director.Step.TAKE_RX:
 			return "扫描处方"
-		Director.Step.PICK_DRUGS:
+		Director.Step.PICK:
 			return "取药（剩余 %d）" % _untaken_count()
-		Director.Step.PLACE_ON_SCANNER:
+		Director.Step.PICK:
 			return "放入扫描区"
-		Director.Step.CHECKOUT_SCAN:
+		Director.Step.DELIVER:
 			return "扫描出库"
 		Director.Step.DELIVER:
 			return "交付"
@@ -230,7 +230,7 @@ func _capture_all() -> void:
 	await _capture_one("idle")
 
 	Director.request(&"call")
-	await _wait_step(Director.Step.PATIENT_ARRIVE)
+	await _wait_step(Director.Step.ARRIVE)
 	await _capture_one("arrive")
 
 	Director.request(&"receive_rx")

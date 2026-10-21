@@ -13,21 +13,23 @@ extends Node
 ## 为什么不用 FSM 插件 / 行为树：8 步单线、无并行、无中断恢复。
 ## 引进来的是插件，付出去的是调试时间。一个 200 行的 Director 足够。
 
-## 事件链 8 个环节（对应 REQUIREMENTS.md §5）
+## 事件链 8 个环节（第三轮 · REQUIREMENTS_V3 §3.1）
 ##
-## IDLE 也是 8 步之一（步骤条显示 1/8）：它是每一轮的起点与终点 ——
+## 与 V2 的差别不是「改名」，是**两处结构变化**：
+##   1. 第 5 步（核对姓名）有两个出口：放下 → 取药；拦截 → 回待机。
+##   2. 第 7、8 步同时活跃：第 8 步是 current，第 7 步是并发格（见 `CONCURRENT`）。
+##
+## IDLE 仍是 8 步之一（步骤条 1/8）：它是每一轮的起点与终点 ——
 ## 交付完成 → 患者滑出 → 回到待机 → 等下一次叫号。
-## 需求 5 明确「流程无终点，循环执行」，所以「回到第 1 步」指回到 IDLE，
-## 而不是回到 CALL_PATIENT：只有回到待机，第二轮的起点才和第一轮完全一致。
 enum Step {
-	IDLE = 0,            ## 0 待机：等待叫号（每轮起点/终点）
-	CALL_PATIENT = 1,    ## 1 叫号
-	PATIENT_ARRIVE = 2,  ## 2 患者滑入窗口前
-	SCAN_RX = 3,         ## 3 接单扫描 -> 屏幕显示处方
-	PICK_DRUGS = 4,      ## 4 转身取药，清单逐项打勾（2-3 次）
-	PLACE_ON_SCANNER = 5,## 5 药品放入扫描区
-	CHECKOUT_SCAN = 6,   ## 6 扫描出库
-	DELIVER = 7,         ## 7 交付患者
+	IDLE = 0,        ## 1 待机：等待叫号（每轮起点/终点）
+	CALL = 1,        ## 2 叫号：患者开始走向窗口
+	ARRIVE = 2,      ## 3 患者就位：走到窗口，把纸质清单放窗台
+	TAKE_RX = 3,     ## 4 取清单（即接单）：点窗台上的清单
+	VERIFY_ID = 4,   ## 5 核对姓名：举起 → 放下；不符则点喇叭拦截
+	PICK = 5,        ## 6 取药：取三盒 → 点扫描台「扫描出库并打包」
+	NOTIFY = 6,      ## 7 告知用法（可选，与第 8 步同时亮）
+	DELIVER = 7,     ## 8 交付：点患者递药 → 患者离场 → 复盘
 }
 
 ## 阶段（M14）。与 `Step` **正交**：步骤回答「走到哪一步」，阶段回答「流程在不在跑」。
@@ -48,63 +50,79 @@ enum Phase {
 ## 步骤展示名，供 UI 与调试输出使用
 const STEP_NAMES := {
 	Step.IDLE: "待机",
-	Step.CALL_PATIENT: "叫号",
-	Step.PATIENT_ARRIVE: "患者就位",
-	Step.SCAN_RX: "接单扫描",
-	Step.PICK_DRUGS: "取药",
-	Step.PLACE_ON_SCANNER: "放入扫描区",
-	Step.CHECKOUT_SCAN: "扫描出库",
+	Step.CALL: "叫号",
+	Step.ARRIVE: "患者就位",
+	Step.TAKE_RX: "取清单",
+	Step.VERIFY_ID: "核对姓名",
+	Step.PICK: "取药",
+	Step.NOTIFY: "告知用法",
 	Step.DELIVER: "交付",
 }
 
-## 迁移表（T8.1）。每行 = 当前步骤 → { 接受的动作, 下一步 }。
+## 并发声明（第三轮 · 关键决定二）。
+##
+## `current_step` 仍然是**单一值** —— 不变成集合，`request()` / `Phase` /
+## `_cleanup_round()` 的全部不变式原样保留。这里只声明「当前步为 K 时，
+## 另外哪几步也算活跃」，供 `allowed_actions()` 与步骤条使用。
+##
+## 第 8 步是 current、第 7 步是并发格：结束本轮的是交付，告知是可选的。
+## 反过来写（第 7 步 current、第 8 步并发）会让「没点喇叭就交付不了」或
+## 「点完喇叭还要再点一次交付」，两种都不对。
+const CONCURRENT := {
+	Step.DELIVER: [Step.NOTIFY],
+}
+
+## 迁移表（T22.2）。每行 = 当前步骤 → { 动作: 下一步 }。
+##
+## **`accept` 从「动作数组 + 单一 next」变成「动作 → next 的映射」。**
+## 前两轮是单线流程，一个步骤只有一个出口，所以 `accept: [deliver]` + `next: IDLE` 够用。
+## 第三轮第 5 步出现了两个出口（正常放下 → 取药；拦截 → 待机），单线结构在这里
+## 第一次不成立。把分支写进迁移表，而不是在业务层写 `if name_mismatch`，
+## 是保住「流程只走 `request()`」这条铁律的最低成本做法。
 ##
 ## 「接受的动作」不是「这一步能交互的所有物件」—— 那是 Interactable.required_step 的事。
 ## 这里回答的是另一个问题：**哪一件事做完了，这一步才算结束**。
-## 一个步骤可以有多个可交互物件（取药步有 3 个药盒），但只有一件事能结束它。
 ##
-## M14 新增 `in_place`：**接受但不迁移**的动作。交付步有两个可做的事 ——
-## 告知用药（可选）与交付（必做）。告知做完了仍停在 DELIVER，
-## 所以它不能写进 `accept`；但「哪一步能做什么」仍然只写在迁移表里，
-## 不会散到业务层去（第一轮「流程只走 request()」的约定保住了）。
+## `in_place`：**接受但不迁移**的动作（M14 起）。取药步的「放回柜台」不结束取药，
+## 交付步的「告知用药」不结束交付 —— 它们不能写进 `accept`，但「哪一步能做什么」
+## 仍然只写在迁移表里，不会散到业务层去。
 ##
-## 8 步里只有两处不由玩家按 F 触发：
-##   CALL_PATIENT  → 患者滑入动画结束（M9 发 patient_arrived）
-##   PICK_DRUGS    → 清单勾满（Director 自己盯 checklist_toggled，见 _on_checklist_toggled）
-## 其余全部等玩家操作，符合需求「不设自动计时推进」。
+## 两处与方案原文不同，都是实施时发现的（见 DESIGN_V3 §2-M22 实施注）：
+##   ① ARRIVE 的出口是 `rx_placed`（清单落窗台，自动），不是 `receive_rx`。
+##      方案表把 ARRIVE 与 TAKE_RX 都写成 `receive_rx` —— 一个动作不可能结束两步。
+##   ② PICK 的出口直接落到 **DELIVER**，不是 NOTIFY。方案表写「→ 7」，
+##      但同一份方案又规定「第 8 步是 current、第 7 步是并发格」，两者矛盾；
+##      按并发声明落地，`checkout` 之后 current 必须是 DELIVER。
 const FLOW := {
 	Step.IDLE: {
-		"accept": [&"call"],
-		"next": Step.CALL_PATIENT,
+		"accept": {&"call": Step.CALL},
 	},
-	Step.CALL_PATIENT: {
-		"accept": [&"patient_arrived"],
-		"next": Step.PATIENT_ARRIVE,
+	Step.CALL: {
+		"accept": {&"patient_arrived": Step.ARRIVE},
 	},
-	Step.PATIENT_ARRIVE: {
-		"accept": [&"receive_rx"],
-		"next": Step.SCAN_RX,
+	Step.ARRIVE: {
+		"accept": {&"rx_placed": Step.TAKE_RX},
 	},
-	Step.SCAN_RX: {
-		"accept": [&"scan_rx"],
-		"next": Step.PICK_DRUGS,
+	Step.TAKE_RX: {
+		"accept": {&"receive_rx": Step.VERIFY_ID},
 	},
-	Step.PICK_DRUGS: {
-		"accept": [&"pick_done"],
-		"next": Step.PLACE_ON_SCANNER,
+	Step.VERIFY_ID: {
+		"accept": {
+			&"paper_down": Step.PICK,
+			&"intercept": Step.IDLE,
+		},
 	},
-	Step.PLACE_ON_SCANNER: {
-		"accept": [&"place_drugs"],
-		"next": Step.CHECKOUT_SCAN,
+	Step.PICK: {
+		"accept": {&"checkout": Step.DELIVER},
+		"in_place": [&"return_drug"],
 	},
-	Step.CHECKOUT_SCAN: {
-		"accept": [&"checkout"],
-		"next": Step.DELIVER,
+	Step.NOTIFY: {
+		# 并发格：没有独立出口。告知用法是 DELIVER 行里的 in_place。
+		"accept": {},
 	},
 	Step.DELIVER: {
-		"accept": [&"deliver"],
+		"accept": {&"deliver": Step.IDLE},
 		"in_place": [&"counsel"],
-		"next": Step.IDLE,
 	},
 }
 
@@ -112,15 +130,23 @@ const FLOW := {
 const ACTION_LABELS := {
 	&"call": "叫号",
 	&"patient_arrived": "患者入场",
-	&"receive_rx": "接单",
-	&"scan_rx": "扫描处方",
-	&"pick_done": "取药",
-	&"place_drugs": "放入扫描区",
+	&"rx_placed": "清单落窗台",
+	&"receive_rx": "取清单",
+	&"paper_down": "放下清单",
+	&"intercept": "拦截",
 	&"checkout": "扫描出库",
+	&"return_drug": "放回柜台",
+	&"counsel": "告知用法",
 	&"deliver": "交付",
-	&"counsel": "告知用药",
 	&"dismiss_review": "关闭复盘",
 }
+
+## 清单落窗台到「可点取」之间的间隔（秒）。
+##
+## M24 会把它换成「患者把清单放到窗台」那段动画的完成回调；
+## 在此之前，第 3 步（患者就位）需要一个可见的停留，否则它会在
+## `patient_arrived` 的同一帧被跳过，步骤条直接从 2 跳到 4。
+const RX_PLACE_DELAY := 0.5
 
 const DEFAULT_RX_PATH := "res://resources/data/rx_demo.tres"
 
@@ -188,6 +214,13 @@ var _record := RoundRecord.new()
 ## 表现是「复盘页内容在下一次叫号后突然清空」，而那一刻页面可能还开着。
 var _last_record: RoundRecord
 
+## 本轮姓名是否不符（M22 的临时来源，M23 换成 `RoundIdentity.name_match`）。
+##
+## 为什么现在就留一个开关：第 5 步的 `intercept` 守卫必须能测。
+## 没有它，`verify_m22` 只能测「相符时不可用」这一半，
+## 「不符时可用、且拦截后不经过取药」那一半要等 M23 才能验 —— 那是把一条断言拆成两个模块。
+var _name_mismatch := false
+
 ## 本轮正常结束、复盘尚未打开。reset() 会清掉它，
 ## 避免「复位后 0.4 s 又弹出上一轮的复盘」。
 var _review_pending := false
@@ -244,21 +277,62 @@ func request(action: StringName) -> bool:
 	if row.is_empty():
 		return false
 
-	var accept: Array = row["accept"]
+	# 第一分支：接受并迁移。`accept` 是「动作 → next」的映射（T22.2），
+	# 一步多出口就写在这张表里，业务层不需要知道有几个出口。
+	var accept: Dictionary = row.get("accept", {})
 	if accept.has(action):
-		if action == &"deliver":
-			_record.delivered = true
-		_advance_to(int(row["next"]))
+		if not _guard(action):
+			EventBus.step_blocked.emit(_blocked_text(action))
+			return false
+		_apply_facts(action)
+		_advance_to(int(accept[action]))
 		return true
 
 	# 第二分支：接受但不迁移（M14）。先查 accept 再查 in_place，
 	# 「结束这一步」的优先级永远高于「在一步之内做点别的」。
 	var in_place: Array = row.get("in_place", [])
 	if in_place.has(action):
+		if not _guard(action):
+			EventBus.step_blocked.emit(_blocked_text(action))
+			return false
 		return _apply_in_place(action)
 
 	EventBus.step_blocked.emit(_blocked_text(action))
 	return false
+
+
+## 动作守卫（T22.3）：**表里写了，不等于此刻可用。**
+##
+## 唯一被守卫的动作是 `intercept`（第 5 步的拦截出口）：姓名相符时它不该出现。
+## 守卫加在 `allowed_actions()` 这一处，`StepProxy` 的提示、`Interactor` 的吸附、
+## `StepGuide` 的目标会同时跟着变 —— 因为它们都问同一个接口。
+##
+## 不采用「给 Speaker 加 required_round_fact 字段」：那会让「哪一步能做什么」
+## 分裂到物件上，第二个人接手时找不到全貌。
+func _guard(action: StringName) -> bool:
+	match action:
+		&"intercept":
+			return _name_mismatch
+		_:
+			return true
+
+
+## 动作带来的事实记录。与迁移分开：有些动作只记事实不迁移（in_place），
+## 有些动作既迁移也记事实（deliver / paper_down）。
+func _apply_facts(action: StringName) -> void:
+	match action:
+		&"checkout":
+			# 扫描出库：三盒药从暂存区归位到扫描区（M27 会扩成三段动画）
+			EventBus.checkout_started.emit()
+		&"deliver":
+			_record.delivered = true
+		&"intercept":
+			# 记在轮次记录里，不记在 Director 的局部变量里：
+			# 拦截 → 待机 会在同一帧归档并清场，局部变量活不过那一帧。
+			_record.intercepted = true
+			EventBus.step_branched.emit(&"intercept")
+		_:
+			pass
 
 
 ## 原地生效的动作。当前只有「告知用药」一条。
@@ -272,6 +346,11 @@ func _apply_in_place(action: StringName) -> bool:
 			_record.counseled = true
 			EventBus.counsel_requested.emit()
 			return true
+		&"return_drug":
+			# 第三轮：错药放回柜台。**不迁移**——取药步还没结束。
+			# 具体哪一盒飞回格位由 M25 的 Station 做；Director 只裁决「这一步允许它」。
+			EventBus.drug_returned.emit()
+			return true
 		_:
 			return false
 
@@ -284,20 +363,72 @@ func _apply_in_place(action: StringName) -> bool:
 func allowed_actions() -> Array:
 	if phase == Phase.REVIEW:
 		return []
-	var row: Dictionary = FLOW.get(current_step, {})
-	if row.is_empty():
-		return []
-	return row["accept"]
+	var out: Array = []
+	_collect_actions(int(current_step), out)
+	# 并发格也算「此刻能做什么」（T22.3）。第 8 步 current 时第 7 步活跃，
+	# 于是「告知用法」在交付之前一直可用，而不是先做完告知才能交付。
+	for c: int in CONCURRENT.get(current_step, []):
+		_collect_actions(c, out)
+	return out
+
+
+## 把某一步的可接受动作并入集合（去重 + 过守卫）
+func _collect_actions(step: int, out: Array) -> void:
+	var row: Dictionary = FLOW.get(step, {})
+	var accept: Dictionary = row.get("accept", {})
+	for a: StringName in accept.keys():
+		if _guard(a) and not out.has(a):
+			out.append(a)
+	for a: StringName in row.get("in_place", []):
+		if _guard(a) and not out.has(a):
+			out.append(a)
 
 
 func is_action_allowed(action: StringName) -> bool:
 	return allowed_actions().has(action)
 
 
-## 迁移表里当前步骤的下一步（DELIVER 的下一步是 IDLE，即循环）
+## 当前步骤的并发步（没有则为空数组）。步骤条与验收用它表达「两步同时亮」
+func concurrent_steps() -> Array:
+	var out: Array = []
+	for c: int in CONCURRENT.get(current_step, []):
+		out.append(int(c))
+	return out
+
+
+## 迁移表里当前步骤的下一步。
+##
+## 一步多出口时返回**第一个**出口 —— 它只用于调试输出与「下一步大概是哪」的提示，
+## 真正的裁决在 `request()` 里按动作查表。需要精确结果时别调它。
 func next_step() -> int:
-	var row: Dictionary = FLOW.get(current_step, {})
-	return int(row.get("next", int(current_step)))
+	var accept: Dictionary = FLOW.get(current_step, {}).get("accept", {})
+	for a: StringName in accept.keys():
+		return int(accept[a])
+	return int(current_step)
+
+
+## 本轮走的分支（&"" = 正常 / &"intercept"）。复盘与验收读它。
+##
+## 两个来源都要看：本轮进行中读 `_record`，回到待机之后读已归档的 `_last_record`。
+## 只看一个的话，复盘页打开时（此时 `_record` 已被换成新记录）永远读到「正常」。
+func branch_taken() -> StringName:
+	if _record.intercepted:
+		return &"intercept"
+	if _last_record != null and _last_record.intercepted:
+		return &"intercept"
+	return &""
+
+
+## 姓名是否不符。M23 会用 `RoundIdentity.name_match` 替换这个开关；
+## 在那之前，验收与 dev 场景靠它驱动第 5 步的拦截出口。
+func is_name_mismatch() -> bool:
+	return _name_mismatch
+
+
+## **仅验收与 dev 场景**：设置本轮姓名是否不符。
+## 业务代码不得调用 —— M23 起这个值由 `roll_identity()` 掷出来。
+func debug_set_name_mismatch(v: bool) -> void:
+	_name_mismatch = v
 
 
 func step_name(step: int = -1) -> String:
@@ -333,6 +464,17 @@ func reset() -> void:
 ## 仅验收场景与调试使用：跳过迁移表直接落到某一步。
 ## 业务代码不得调用 —— 它会让 FLOW 表的约束失效。
 ## 会走同一套 enter/exit 钩子与 round_reset，所以状态仍然是干净的。
+## 按名字取步骤号（运行期查表）。
+##
+## 为什么需要它：验收脚本与 dev 场景在 `--script` 模式下**不能写 `Director.Step.PICK`** ——
+## 那是编译期常量引用，会强制提前编译 director.gd，而此时 EventBus 等 autoload
+## 还没注册，报「Identifier not found: EventBus」，整个 Director 退化成普通 Node，
+## 随后满屏的 `Invalid access to property 'current_step'`。
+## 走这个方法（运行期 call）既能避免硬编码数字，又不引入编译期依赖。
+func step_index(key: String) -> int:
+	return int(Step.get(key, -1))
+
+
 func jump_to(step: int, reason: String = "") -> void:
 	print("[Director] jump_to → %s（%s）" % [String(STEP_NAMES.get(step, "?")), reason])
 	_go_to(step, true)
@@ -405,7 +547,8 @@ func _go_to(step: int, force: bool = false) -> void:
 		_cleanup_round()
 
 	_enter_hooks(current_step)
-	EventBus.step_changed.emit(int(current_step), {"from": int(prev)})
+	EventBus.step_changed.emit(int(current_step),
+		{"from": int(prev), "concurrent": concurrent_steps()})
 
 	# 复盘在**回到待机之后**才开（DESIGN_V2 §6-11）：此刻患者已滑出、药盒已回柜、
 	# 屏幕已复位。延迟 REVIEW_DELAY 是为了让 round_reset 的画面变化落定再盖卡片。
@@ -419,6 +562,9 @@ func _cleanup_round() -> void:
 	_gen += 1
 	_pending = false
 	_checked_idx.clear()
+	# 姓名不符标记随复位清空：M23 起每轮叫号时重掷。
+	# 分支事实不在这里清 —— 它在 `RoundRecord` 里，随记录一起归档或丢弃。
+	_name_mismatch = false
 	# 本轮记录也要换新。正常循环里 `_archive_round()` 已经在 `_go_to(IDLE)` 之前
 	# 把它定格到 `_last_record`，这里换新是空操作式的保险；
 	# **`reset()` 不走归档**（记录被直接丢弃），少了这一行，复位后的新一轮会
@@ -524,31 +670,40 @@ func _enter_hooks(step: int) -> void:
 		Step.IDLE:
 			# 屏幕回到「等待患者」。清单与药盒由 round_reset 处理。
 			EventBus.screen_content_changed.emit(&"idle")
-		Step.PATIENT_ARRIVE:
-			# 这一步不是玩家按出来的，需要一个提示告诉他患者到了
-			EventBus.toast.emit("患者已就位 · 请接单")
-		Step.PICK_DRUGS:
-			# 需求 5-3：接单并扫描 → 屏幕显示处方。
-			# 处方在「扫描完成」这一刻才广播，而不是接单那一刻 ——
-			# 清单与屏幕同时出现，观众看到的是因果，不是两件先后无关的事。
-			_checked_idx.clear()
+		Step.CALL:
+			EventBus.toast.emit("叫号中 · 患者正在走来")
+		Step.ARRIVE:
+			# 第 3 步不是玩家按出来的：患者走到窗口，把清单放窗台。
+			# M24 之前没有「放纸」动画，用一个 0.5 s 的停留代替 ——
+			# 否则这一步会在 patient_arrived 的同一帧被跳过，步骤条从 2 直接跳到 4。
+			EventBus.toast.emit("患者已就位 · 请取窗台上的清单")
+			_schedule_rx_placed()
+		Step.TAKE_RX:
+			# 接单 = 处方到手。处方在这一刻广播，而不是取药步：
+			# 第三轮的清单是纸，显示器要在接单时就显示处方明细。
 			_publish_prescription()
-			# M21 集成验收补：**M8 接流程时漏了这一行**。
-			#
-			# 显示器靠 `prescription_updated` 也能切到处方态（MonitorScreen 的
-			# `_on_prescription` 直接调 `_show_prescription`），所以画面看起来是对的 ——
-			# 但 `screen_content_changed` 这条「态」通道少了 `prescription`，
-			# 于是任何订阅态变化的模块都会漏掉接单扫描这一次。M20 的扫描音效就漏了。
-			#
-			# 为什么 M6 没发现：它直接 `emit_signal("screen_content_changed", &"prescription")`
-			# 来验显示器的响应，测的是「显示器认得这个 id」，不是「流程真的发了这个 id」。
-			# 部件级断言与系统级断言的差别，就在这一行上。
 			EventBus.screen_content_changed.emit(&"prescription")
-			EventBus.toast.emit("请转身取药")
+			EventBus.toast.emit("点清单举起 · 核对姓名")
+		Step.PICK:
+			_checked_idx.clear()
+			EventBus.toast.emit("取三盒药 · 点扫描台出库打包")
 		Step.DELIVER:
 			EventBus.screen_content_changed.emit(&"checkout")
+			EventBus.toast.emit("可点喇叭告知用法 · 点患者交付")
 		_:
 			pass
+
+
+## 清单落窗台（第 3 步的出口）。M24 会把它换成放纸动画的完成回调。
+##
+## 用 `_gen` 作废而不是持有 Timer：复位会递增 `_gen`，
+## 这条协程醒来发现代数变了就直接退出 —— 与延迟迁移、复盘延迟同一套闸。
+func _schedule_rx_placed() -> void:
+	var gen := _gen
+	await get_tree().create_timer(RX_PLACE_DELAY).timeout
+	if gen != _gen or current_step != Step.ARRIVE:
+		return
+	request(&"rx_placed")
 
 
 ## 离开某一步时要发生的事。
@@ -585,10 +740,12 @@ func _on_checklist_toggled(index: int, checked: bool) -> void:
 	# 用 size 而不是自增 —— 「勾了又取消」时自增会算多（M8 的同一个坑）。
 	_record.picked = _checked_idx.size()
 
-	if current_step != Step.PICK_DRUGS or prescription == null:
-		return
-	if _checked_idx.size() >= prescription.drug_count():
-		request(&"pick_done")
+	# 第三轮：**勾满不再推进**。第 6 步的结束动作是「扫描出库并打包」（`checkout`），
+	# 不是「三盒都拿了」。清单在 V3 里也不打勾（只显示），
+	# 这个计数只为复盘与调试面板保留。
+	if current_step == Step.PICK and prescription != null \
+			and _checked_idx.size() >= prescription.drug_count():
+		EventBus.toast.emit("三盒已取 · 点扫描台出库")
 
 
 func _blocked_text(action: StringName) -> String:

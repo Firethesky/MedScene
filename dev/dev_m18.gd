@@ -97,7 +97,7 @@ func _update_dbg() -> void:
 # ---------------------------------------------------------------------- 截图
 
 func _shot_all() -> void:
-	Director.jump_to(Director.Step.PICK_DRUGS, "shot")
+	Director.jump_to(Director.Step.PICK, "shot")
 	await _warmup(10)
 
 	# 1 目标药与形似药并排（精细格位）

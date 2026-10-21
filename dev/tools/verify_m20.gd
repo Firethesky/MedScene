@@ -22,7 +22,7 @@ const DEV_SCENE := "res://dev/dev_m20.tscn"
 const EXE_PATH := "res://build/windows/MedScene.exe"
 
 const STEP_CALL := 1
-const STEP_CHECKOUT := 6
+const STEP_PICK := 5      # M22 重排后：取药（扫描出库是本步的出口动作）
 const STEP_DELIVER := 7
 
 const PHASE_REVIEW := 1
@@ -271,7 +271,9 @@ func _check_triggers() -> void:
 		str(_audio.call("play_count", &"beep")))
 
 	# 5 落位：进入 CHECKOUT_SCAN 后 Station 排药，place_time 结束才发信号
-	_director.call("jump_to", STEP_CHECKOUT, "verify_m20")
+	_director.call("jump_to", STEP_PICK, "verify_m20")
+	await process_frame
+	_director.call("request", &"checkout")
 	await _wait(PLACE_WAIT)
 	_expect(int(_audio.call("play_count", &"place")) == 1, "药品落位 → place",
 		str(_audio.call("play_count", &"place")))

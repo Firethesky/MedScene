@@ -93,16 +93,17 @@ func _process(delta: float) -> void:
 func _build_table() -> void:
 	_table = {
 		Director.Step.IDLE: {"proxy": "CallPanelHit", "text": "叫号"},
-		Director.Step.CALL_PATIENT: {"patient": true, "text": "患者入场"},
-		Director.Step.PATIENT_ARRIVE: {"proxy": "RxPaperHit", "text": "接单"},
-		Director.Step.SCAN_RX: {"proxy": "ScannerHit", "text": "扫描处方"},
-		Director.Step.PICK_DRUGS: {"dynamic": "next_box", "text": "取药"},
-		Director.Step.PLACE_ON_SCANNER: {"proxy": "ScanAreaHit", "text": "放入扫描区"},
-		Director.Step.CHECKOUT_SCAN: {"proxy": "ScannerHit", "text": "扫描出库"},
+		Director.Step.CALL: {"patient": true, "text": "患者入场"},
+		Director.Step.ARRIVE: {"patient": true, "text": "患者就位"},
+		Director.Step.TAKE_RX: {"proxy": "RxPaperHit", "text": "取清单"},
+		Director.Step.VERIFY_ID: {"proxy": "RxPaperHit", "text": "核对姓名"},
+		Director.Step.PICK: {"dynamic": "next_box", "text": "取药"},
+		# 第 7 步（告知用法）是并发格，不占主标记 —— 它作为第 8 步的次标记出现。
+		# 主次之分有语义：结束本轮的是交付，告知是可选的。
 		Director.Step.DELIVER: {
 			"proxy": "DeliveryHit",
 			"text": "交付",
-			"secondary": {"proxy": "RxPaperHit", "text": "告知用药（可选）"},
+			"secondary": {"proxy": "SpeakerHit", "text": "告知用法（可选）"},
 		},
 	}
 
@@ -116,7 +117,7 @@ func _on_step_changed(_step: int, _payload: Dictionary) -> void:
 ## 取药步每取一盒都要改指下一盒。用 `checklist_toggled` 而不是轮询药盒状态：
 ## 这条信号本来就是「取药发生了」的唯一广播点（M10 的 DrugBox 发的）。
 func _on_checklist_toggled(_index: int, _checked: bool) -> void:
-	if int(Director.current_step) == Director.Step.PICK_DRUGS:
+	if int(Director.current_step) == Director.Step.PICK:
 		_refresh()
 
 

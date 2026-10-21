@@ -81,7 +81,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 它仍会跑完整的 enter 钩子，所以清单与屏幕由 Director 广播、这里不再手动发信号。
 func show_prescription() -> void:
 	_checked = 0
-	Director.jump_to(Director.Step.PICK_DRUGS, "dev_m6 · 显示处方")
+	Director.jump_to(Director.Step.PICK, "dev_m6 · 显示处方")
 
 
 func check_next() -> void:

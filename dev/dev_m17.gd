@@ -113,7 +113,7 @@ func _shot_all() -> void:
 	await _capture_one("identity_waiting")
 
 	# 2 患者到位：姓名 / 年龄 / 处方号 + 「请核对姓名」
-	Director.jump_to(Director.Step.PATIENT_ARRIVE, "shot")
+	Director.jump_to(Director.Step.ARRIVE, "shot")
 	await _warmup(14)
 	await _capture_one("identity_shown")
 

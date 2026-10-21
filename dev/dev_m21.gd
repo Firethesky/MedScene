@@ -166,7 +166,7 @@ func _shot_all() -> void:
 	await _warmup(6)
 
 	# 2 药柜：目标药与形似药并排
-	Director.jump_to(Director.Step.PICK_DRUGS, "shot")
+	Director.jump_to(Director.Step.PICK, "shot")
 	await _warmup(10)
 	var cam: Camera3D = _rig.call("get_camera")
 	var anchor: Node3D = _main.get_node_or_null("Anchors/CabinetSlot_2") as Node3D

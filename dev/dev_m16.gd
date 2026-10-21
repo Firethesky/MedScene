@@ -141,13 +141,13 @@ func _shot_all() -> void:
 		await _capture_one("guide_aimed")
 
 	# 3 目标在画面外：转身看药柜，边缘箭头出现
-	Director.jump_to(Director.Step.SCAN_RX, "shot")
+	Director.jump_to(Director.Step.TAKE_RX, "shot")
 	_rig.call("set_view_deg", 180.0, -4.0)
 	await _warmup(12)
 	await _capture_one("guide_edge")
 
 	# 4 取药步：标记指向下一盒未取的药
-	Director.jump_to(Director.Step.PICK_DRUGS, "shot")
+	Director.jump_to(Director.Step.PICK, "shot")
 	_rig.call("set_view_deg", 180.0, -4.0)
 	await _warmup(14)
 	await _capture_one("guide_pick")

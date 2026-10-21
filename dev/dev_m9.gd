@@ -72,7 +72,7 @@ func _spawn_variant(v: int) -> void:
 
 
 func _advance_one() -> void:
-	if Director.current_step == Director.Step.PICK_DRUGS:
+	if Director.current_step == Director.Step.PICK:
 		# 取药步的接受动作是 pick_done，需要清单先勾满；这里模拟 M10 的取药
 		if _tick < 3:
 			EventBus.checklist_toggled.emit(_tick, true)

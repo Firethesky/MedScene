@@ -103,7 +103,7 @@ func _run() -> void:
 
 func _check_box_geometry() -> void:
 	print("\n[几何] 盒体尺寸与同屏可见")
-	_director.call("jump_to", 4, "M29 验收")     # PICK：六盒都在柜上
+	_director.call("jump_to", int(_director.call("step_index", "PICK")), "M29 验收")  # 九盒都在柜上
 	await process_frame
 
 	var boxes: Array = _station.call("drug_boxes")

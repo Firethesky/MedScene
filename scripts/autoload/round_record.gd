@@ -29,6 +29,15 @@ var picked := 0
 ## 是否已交付
 var delivered := false
 
+## 本轮是否走了第 5 步的拦截分支（M22）。
+##
+## 为什么必须记在这里，而不是 Director 的一个局部变量：
+## 拦截 → 待机 会在同一帧 `_archive_round()` + `_cleanup_round()`，
+## 任何 Director 侧的临时标记都会在那两处被清掉 ——
+## 表现为「拦截了，但复盘说本轮正常结束」。
+## 事实属于轮次，就该活在轮次记录里。
+var intercepted := false
+
 
 ## 摊成字典交给规则表求值。
 ## 键名必须与 `ReviewRule.fact_key` 一致 —— 改名要同时改 `review_rules.tres`，

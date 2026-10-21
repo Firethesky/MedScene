@@ -20,13 +20,15 @@ extends SceneTree
 
 const SCENE_PATH := "res://dev/dev_m16.tscn"
 
+## M22 重排后的 8 步（编号与 Director.Step 一致）。
+## 这里故意写死数字而不是引用 Director.Step：`--script` 模式下引用编译期常量
+## 会提前编译 director.gd，autoload 还没注册，报「Identifier not found: EventBus」。
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_PLACE := 5
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 
 ## 每步的期望目标与文案。与 StepGuide 的目标表一一对应 ——
@@ -34,11 +36,10 @@ const STEP_DELIVER := 7
 const EXPECT := [
 	{"step": STEP_IDLE, "node": "CallPanelHit", "text": "叫号", "moving": false},
 	{"step": STEP_CALL, "node": "PatientActor", "text": "患者入场", "moving": true},
-	{"step": STEP_ARRIVE, "node": "RxPaperHit", "text": "接单", "moving": false},
-	{"step": STEP_SCAN_RX, "node": "ScannerHit", "text": "扫描处方", "moving": false},
+	{"step": STEP_ARRIVE, "node": "PatientActor", "text": "患者就位", "moving": false},
+	{"step": STEP_TAKE_RX, "node": "RxPaperHit", "text": "取清单", "moving": false},
+	{"step": STEP_VERIFY_ID, "node": "RxPaperHit", "text": "核对姓名", "moving": false},
 	{"step": STEP_PICK, "node": "drug_1", "text": "取药（第 1/3 盒）", "moving": false},
-	{"step": STEP_PLACE, "node": "ScanAreaHit", "text": "放入扫描区", "moving": false},
-	{"step": STEP_CHECKOUT, "node": "ScannerHit", "text": "扫描出库", "moving": false},
 	{"step": STEP_DELIVER, "node": "DeliveryHit", "text": "交付", "moving": false},
 ]
 
@@ -190,6 +191,12 @@ func _check_steps() -> void:
 		# 标记必须**抬在目标上方**：压在目标上会挡住玩家最需要看清的那一小块
 		if target != null:
 			var tp: Vector3 = _pos_of(target, bool(row["moving"]))
+			# 患者目标的锚点在脚下（y=0），标记却抬在头顶上方 ——
+			# 直接相减会得到 1.8 m 这种「抬升」。判据要按头顶算。
+			# 患者目标：ARRIVE 时锚点在脚下（要按头顶算）；CALL 时患者还没生成，
+			# 指引落在入口点（y≈0）上方 0.24 m —— 那种情况不能再加身高。
+			if String(row["node"]) == "PatientActor" and tp.y < 0.1:
+				tp.y += 1.62
 			var mp: Vector3 = _guide.call("marker_position", 0)
 			var dy: float = mp.y - tp.y
 			var tol: float = 0.12 if bool(row["moving"]) else 0.01
@@ -206,19 +213,32 @@ func _check_steps() -> void:
 	_guide.call("refresh")
 	await process_frame
 	var st2: Dictionary = _guide.call("state")
-	_expect(int(st2.get("targets", 0)) == 2, "交付步有 2 个目标", str(st2.get("targets", 0)))
-	_expect(bool(st2.get("secondary_visible", false)), "次标记（告知用药）可见")
-	_expect(String(_guide.call("marker_text", 1)) == "告知用药（可选）", "次标记文案",
-		String(_guide.call("marker_text", 1)))
-	var sec_target: Node = _guide.get_node_or_null("SecondaryMarker")
-	_expect(sec_target != null and sec_target.visible, "次标记节点存在且可见")
+	# 次标记指向喇叭（SpeakerHit）。喇叭是 M26 的物件，本模块落地时它还不存在 ——
+	# 目标表里写了但解析不到节点，指引会正确地跳过。所以判据分两态：
+	#   有喇叭 → 必须是 2 个目标（交付 + 告知）
+	#   没喇叭 → 只能 1 个，且不能凭空画出一个指向空气的次标记
+	var has_speaker := _station.get_node_or_null("SpeakerHit") != null
+	if has_speaker:
+		_expect(int(st2.get("targets", 0)) == 2, "交付步有 2 个目标", str(st2.get("targets", 0)))
+		_expect(bool(st2.get("secondary_visible", false)), "次标记（告知用法）可见")
+		_expect(String(_guide.call("marker_text", 1)) == "告知用法（可选）", "次标记文案",
+			String(_guide.call("marker_text", 1)))
+		var sec_target: Node = _guide.get_node_or_null("SecondaryMarker")
+		_expect(sec_target != null and sec_target.visible, "次标记节点存在且可见")
+	else:
+		_expect(int(st2.get("targets", 0)) == 1,
+			"喇叭未落地（M26）→ 只有 1 个目标，不画指向空气的次标记",
+			str(st2.get("targets", 0)))
+		_expect(not bool(st2.get("secondary_visible", true)), "次标记不显示")
 
 
 # --------------------------------------------- 画面外 → 边缘箭头（验收 ②）
 
 func _check_edge() -> void:
 	print("[边缘] 目标转出画面 → 箭头 + 文字；转回 → 3D 标记")
-	_director.call("jump_to", STEP_SCAN_RX, "M16 验收")
+	# 第三轮没有「扫描处方」步：改用「取清单」—— 清单在窗台（z≈-1.2），
+	# 背对药柜时同样在画面外，判据完全同构。
+	_director.call("jump_to", STEP_TAKE_RX, "M16 验收")
 	await process_frame
 
 	# 背对扫描仪（正对药柜）
@@ -234,10 +254,10 @@ func _check_edge() -> void:
 	_expect(bool(_hud.call("is_step_guide_visible")), "HUD 边缘箭头显示")
 	var txt: String = String(_hud.call("step_guide_text"))
 	_expect(txt.contains("转身"), "边缘文案含方向词「转身」", txt)
-	_expect(txt.contains("扫描处方"), "边缘文案含动作「扫描处方」", txt)
+	_expect(txt.contains("取清单"), "边缘文案含动作「取清单」", txt)
 
-	# 转回来
-	_look_near(_anchor("Scanner"))
+	# 转回来（看向窗台上的清单）
+	_look_near(_paper_pos())
 	await physics_frame
 	_it.call("refresh")
 	_guide.call("refresh")
@@ -286,6 +306,11 @@ func _check_priority() -> void:
 	_director.call("jump_to", STEP_CALL, "M16 验收")
 	await _wait_step(STEP_ARRIVE, 6000)
 	_expect(_step() == STEP_ARRIVE, "患者到位（真实滑入完成）", _step_name())
+
+	# 第三轮的 ARRIVE 目标就是患者本身，两条引导不可能共存；
+	# 切到「取清单」再验共存 —— 本步目标是窗台清单，患者仍站在窗口。
+	_director.call("jump_to", STEP_TAKE_RX, "M16 验收")
+	await process_frame
 
 	# 背对窗口：患者不在画面 + 本步目标是处方单 → 两条引导应当共存
 	_rig.call("set_view_deg", 180.0, 0.0)
@@ -365,12 +390,15 @@ func _check_dynamic() -> void:
 	_expect(String(_guide.call("target_text")) == "取药（第 3/3 盒）", "文案 3/3",
 		String(_guide.call("target_text")))
 
-	# 三盒取完：本步立刻结束，指引跟着步骤走（不该指向已飞走的盒子）
+	# 三盒取完：第三轮**不自动离开取药步** —— 本步的出口是「扫描出库」，
+	# 药取完了但还没按扫描台，指引此时应该收起（没有下一盒可指），而不是指一个已飞走的盒子。
 	await _press_at((boxes[2] as Node3D).global_position)
 	await process_frame
-	_expect(_step() != STEP_PICK, "三盒取完 → 离开取药步", _step_name())
-	_expect(String(_guide.call("target_text")) == "放入扫描区", "指引已切到下一步",
-		String(_guide.call("target_text")))
+	_guide.call("refresh")
+	await process_frame
+	_expect(_step() == STEP_PICK, "三盒取完仍停在取药（等扫描出库）", _step_name())
+	var st_done: Dictionary = _guide.call("state")
+	_expect(not bool(st_done.get("active", true)), "没有下一盒 → 指引收起")
 
 
 # --------------------------------------------- 复盘阶段无指引（验收 ⑤）
@@ -410,7 +438,7 @@ func _check_review() -> void:
 ## 而 StepGuide 自己的 state() 一切正常（截图时才看出来）。
 func _check_reset_sync() -> void:
 	print("[复位] HUD 与指引状态不失联")
-	_director.call("jump_to", STEP_SCAN_RX, "M16 验收")
+	_director.call("jump_to", STEP_TAKE_RX, "M16 验收")
 	_rig.call("set_view_deg", 180.0, 0.0)
 	await physics_frame
 	_it.call("refresh")
@@ -470,6 +498,12 @@ func _target_key(target: Object) -> String:
 	if id != null and String(id).begins_with("drug_"):
 		return String(id)
 	return String(target.get("name"))
+
+
+## 窗台清单代理的位置（M22 起没有「扫描处方」步，边缘箭头用它当画面外目标）
+func _paper_pos() -> Vector3:
+	var p: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	return p.global_position if p != null else _anchor("DeliveryArea")
 
 
 func _anchor(n: String) -> Vector3:

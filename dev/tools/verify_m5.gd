@@ -25,7 +25,7 @@ const CAM_POS := Vector3(0.0, 1.2, 0.25)
 const MAX_DIST := 3.0
 ## Interactable.LAYER_MASK 的值（第 3 层）
 const INTERACT_MASK := 1 << 2
-## Director.Step.PICK_DRUGS 的枚举值
+## Director.Step.PICK 的枚举值
 const STEP_PICK_DRUGS := 4
 
 var _fail := 0

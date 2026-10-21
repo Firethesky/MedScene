@@ -35,7 +35,7 @@ func setup(d: Drug, i: int) -> void:
 	index = i
 	id = StringName("drug_%d" % (i + 1))
 	prompt_text = "取药"
-	required_step = Director.Step.PICK_DRUGS
+	required_step = Director.Step.PICK
 	blocked_text = "现在不需要取药"
 
 
