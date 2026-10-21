@@ -19,6 +19,11 @@ extends Node3D
 ## 免得多一个需要和 SPACE.md 同步维护的坐标常量
 const RX_PAPER_OFFSET := Vector3(-0.60, 0.012, 0.0)
 
+## 形似药相对目标药的横向偏移（M18）。
+## 0.15 m：两盒各 0.13 m 宽，中间留 2 cm 缝 —— 够近才像「拿错」，够开才看得出是两个盒子。
+## 往 +X 偏是因为格位标签板在 -0.24 处（`build_scene.gd` 的 LabelPlate），往左会压住它。
+const DECOY_OFFSET_X := 0.15
+
 const PLACE_ARC := 0.16
 const DELIVER_ARC := 0.24
 
@@ -36,9 +41,13 @@ const DELIVER_ARC := 0.24
 
 var _main: Node3D
 var _boxes: Array[DrugBox] = []
+## 形似药（M18）。与 `_boxes` 一起重建 —— 它们必须成对出现，
+## 分开管理迟早出现「药盒换了、旁边的形似药还是上一轮的」。
+var _decoys: Array[DrugDecoy] = []
 
 var _call_proxy: StepProxy
 var _beam_proxy: StepProxy
+var _rx_proxy: StepProxy
 var _rx_mat: StandardMaterial3D
 
 ## 重建代数：交付飞行的收尾协程只在「期间没有重建过」时才销毁药盒，
@@ -71,11 +80,18 @@ func _build_proxies() -> void:
 		{Director.Step.IDLE: &"call"},
 		{Director.Step.IDLE: "叫号"})
 
-	# 处方单：患者就位后接单
-	_proxy("RxPaperHit", _anchor("DeliveryArea") + RX_PAPER_OFFSET + Vector3(0.0, 0.03, 0.0),
+	# 处方单：患者就位后接单；交付步再按一次 = 告知用药（M14）
+	#
+	# 为什么复用处方单而不新增「交代卡」：台面已经 5 件设备 + 16 件道具，
+	# 再加一件会更挤，且需求 §8 明确「不得成为新的交互点」。
+	# 因果上也更顺：这张纸是「读处方 → 告诉患者」，不是凭空冒出来的东西。
+	#
+	# 一个代理两个步骤两个动作，正是 StepProxy 存在的理由（扫描仪同理）。
+	# 交付步两个代理同时可用（处方单 / 交付区），指引要分主次 —— 那是 M16 的事。
+	_rx_proxy = _proxy("RxPaperHit", _anchor("DeliveryArea") + RX_PAPER_OFFSET + Vector3(0.0, 0.03, 0.0),
 		Vector3(0.20, 0.10, 0.15), _rx_mat, "处方单",
-		{Director.Step.PATIENT_ARRIVE: &"receive_rx"},
-		{Director.Step.PATIENT_ARRIVE: "接单"})
+		{Director.Step.PATIENT_ARRIVE: &"receive_rx", Director.Step.DELIVER: &"counsel"},
+		{Director.Step.PATIENT_ARRIVE: "接单", Director.Step.DELIVER: "告知用药"})
 
 	# 扫描仪：一个物件、两个步骤、两个动作
 	_beam_proxy = _proxy("ScannerHit", _anchor("Scanner"), Vector3(0.38, 0.24, 0.30),
@@ -131,6 +147,10 @@ func _rebuild_boxes() -> void:
 			b.kill_flight()
 			b.queue_free()
 	_boxes.clear()
+	for d in _decoys:
+		if is_instance_valid(d):
+			d.queue_free()
+	_decoys.clear()
 
 	var rx: Prescription = Director.prescription
 	if rx == null:
@@ -155,6 +175,16 @@ func _rebuild_boxes() -> void:
 		# 取药是逐盒发生的，用步骤信号只能响一次
 		b.interacted.connect(_on_box_taken.bind(b))
 		_boxes.append(b)
+
+		# 形似药（M18）：同格位并排。放在药盒定位之后再摆，
+		# 否则拿到的是盒子还没落到格位时的原点坐标
+		if d.has_decoy():
+			var decoy := DrugDecoy.new()
+			decoy.name = "DrugDecoy_%d" % (i + 1)
+			decoy.setup(d, i)
+			add_child(decoy)
+			decoy.global_position = b.global_position + Vector3(DECOY_OFFSET_X, 0.0, 0.0)
+			_decoys.append(decoy)
 
 
 func _slot_pos(slot: int) -> Vector3:
@@ -206,6 +236,10 @@ func _update_equipment(step: int) -> void:
 		_call_proxy.base_energy = 1.5 if step == Director.Step.IDLE else 0.25
 	if _beam_proxy != null:
 		_beam_proxy.base_energy = _beam_base(step)
+	# 处方单：交付步亮起来，提示「这张纸现在还有用」（告知用药是可选但推荐的动作）。
+	# M16 的箭头会进一步指向它，这里只是让它在台面上不显得是张死纸。
+	if _rx_proxy != null:
+		_rx_proxy.base_energy = 1.2 if step == Director.Step.DELIVER else 0.0
 
 
 func _beam_base(step: int) -> float:
@@ -360,3 +394,55 @@ func call_proxy() -> StepProxy:
 
 func beam_proxy() -> StepProxy:
 	return _beam_proxy
+
+
+## 按名字取交互代理（M16 步骤指引的取数入口）。
+##
+## 为什么不给 StepGuide 一个「取药代理」「交付代理」这样的专用接口：
+## 指引要指的东西会随步骤表变化，每加一个目标就加一个方法，接口会膨胀成场景树的副本。
+## 名字是稳定的（`CallPanelHit` 等），返回类型统一是 Interactable，够用。
+func find_proxy(n: String) -> StepProxy:
+	var c: Node = get_node_or_null(n)
+	return c as StepProxy
+
+
+## 下一盒还没取的药（M16 取药步的动态目标）。全部取完时返回 null。
+##
+## 判据是 `is_taken()` 而不是「清单勾了几项」：药盒自己知道有没有被取走，
+## 清单是另一条通道，两条通道在「取药动画还没落地」的那几帧里会不一致。
+func next_pending_box() -> DrugBox:
+	for b in _boxes:
+		if is_instance_valid(b) and not b.is_taken():
+			return b
+	return null
+
+
+## 下一盒是第几盒（1 起）。全部取完返回 0。文案「取药（第 2/3 盒）」用它。
+func pending_box_ordinal() -> int:
+	var taken := 0
+	for b in _boxes:
+		if not is_instance_valid(b):
+			continue
+		if not b.is_taken():
+			return taken + 1
+		taken += 1
+	return 0
+
+
+## 本轮药盒总数
+func pending_box_total() -> int:
+	return _boxes.size()
+
+
+## 本轮形似药（M18）。数量等于「配了形似药的药品数」，不是固定 3 ——
+## 允许某味药暂时没有形似药，验收按 `has_decoy()` 计数。
+func decoys() -> Array[DrugDecoy]:
+	return _decoys
+
+
+## 某味药旁边的形似药（按处方下标）。没配则 null
+func decoy_for(index: int) -> DrugDecoy:
+	for d in _decoys:
+		if is_instance_valid(d) and d.index == index:
+			return d
+	return null

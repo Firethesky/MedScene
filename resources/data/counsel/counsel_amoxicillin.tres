@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="MedicationCounsel" format=3]
+
+[ext_resource type="Script" path="res://resources/data/medication_counsel.gd" id="1_fwjdu"]
+
+[resource]
+resource_name = "C-AM-03"
+script = ExtResource("1_fwjdu")
+code = "C-AM-03"
+points = Array[String](["用药前确认青霉素类药物过敏史，过敏者禁用", "按处方疗程服完，不要症状好转就自行停药"])
+source = "《阿莫西林胶囊说明书》【禁忌】【注意事项】"

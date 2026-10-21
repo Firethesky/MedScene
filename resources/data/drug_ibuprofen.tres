@@ -1,10 +1,14 @@
 [gd_resource type="Resource" script_class="Drug" format=3]
 
-[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_tjoin"]
+[ext_resource type="Resource" path="res://resources/data/counsel/counsel_ibuprofen.tres" id="1_abb05"]
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="2_b2p2p"]
 
 [resource]
 resource_name = "布洛芬缓释胶囊"
-script = ExtResource("1_tjoin")
+script = ExtResource("2_b2p2p")
 name = "布洛芬缓释胶囊"
 spec = "0.3g × 20 粒"
+decoy_name = "布洛芬混悬液"
+decoy_spec = "儿童 · 100ml"
 cabinet_slot = 2
+counsel = ExtResource("1_abb05")

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="MedicationCounsel" format=3]
+
+[ext_resource type="Script" path="res://resources/data/medication_counsel.gd" id="1_1r443"]
+
+[resource]
+resource_name = "C-OM-01"
+script = ExtResource("1_1r443")
+code = "C-OM-01"
+points = Array[String](["早餐前 30–60 分钟服用", "整粒吞服，不可咀嚼或压碎（肠溶胶囊）"])
+source = "《奥美拉唑肠溶胶囊说明书》【用法用量】【注意事项】"

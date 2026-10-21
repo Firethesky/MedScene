@@ -25,11 +25,33 @@ extends Node3D
 ## 比 M5 的 0.15 s 更保守，代价是连点药盒时每次要间隔 0.3 s（取药动画本来就要 0.45 s）。
 @export var reentry_guard: float = 0.3
 
+# ---------------------------------------------------------------- 准星吸附（M15）
+#
+# 解决的是「2 m 外 3 cm 的物件对不准」：中心射线没打中时，从屏幕中心向外
+# 采一圈辅助射线，命中最近的那个可用目标。
+#
+# 只吸附 `is_available()` 的目标。吸附一个「按 F 只弹 toast」的东西，
+# 等于把玩家往错误的方向拽 —— 比不吸附更糟。
+
+## 总开关。关掉后行为退回 M5 的中心射线，验收脚本用它做对照
+@export var snap_enabled: bool = true
+## 采样方向数（8 = 每 45° 一条）
+@export var snap_dirs: int = 8
+## 采样环半径（度），由内向外。第一环命中就不再跑外环
+@export var snap_ring_deg: Array[float] = [1.2, 2.4]
+## 滞回系数：已吸附目标要偏离 > 环半径 × 该系数才释放。
+## 1.4 是手调出来的：小于 1.2 会在两个相邻物件之间来回跳，大于 1.6 会「粘住」甩不掉
+@export var snap_release_factor: float = 1.4
+
 var _camera: Camera3D
 var _target: Interactable
 var _last_exec_ms: int = -100000
 ## 上一次广播出去的提示文案。用来判断「目标没变但文案变了」
 var _last_prompt: String = ""
+## 当前目标是不是靠吸附拿到的（中心射线没命中）。验收与调试用
+var _snapped: bool = false
+## 上一次探测打出的辅助射线数。用来断言「中心命中时不跑环采样」
+var _snap_rays: int = 0
 
 
 func _ready() -> void:
@@ -120,23 +142,69 @@ func reset_guard() -> void:
 
 # -------------------------------------------------------------------- 射线
 
+## 中心射线 + 环形吸附（M15）。
+##
+## 判定顺序是写死的，调参时不要打乱：
+##   1. 中心命中 → 直接用，不吸附（玩家已经对准了，再拽反而是干扰）
+##   2. 中心未命中且已吸附 → 目标仍在释放角内就保持（滞回）
+##   3. 否则跑环采样，取由内向外第一个**可用**目标
 func _probe() -> Interactable:
-	var cam: Camera3D = _camera
-	if cam == null or not is_instance_valid(cam):
-		cam = _resolve_camera()
-		_camera = cam
+	var cam: Camera3D = _ensure_camera()
 	if cam == null:
 		return null
 	var vp: Viewport = cam.get_viewport()
 	if vp == null:
 		return null
 
-	# 用 project_ray_* 而不是 -basis.z：这样即使将来给相机加一点视差或
-	# 视口尺寸不是 16:9，中心射线仍然严格对准屏幕中心那个像素
 	var center: Vector2 = vp.get_visible_rect().size * 0.5
-	var from: Vector3 = cam.project_ray_origin(center)
-	var dir: Vector3 = cam.project_ray_normal(center)
+	_snap_rays = 0
 
+	var hit: Interactable = _cast(cam, center)
+	if hit != null:
+		_snapped = false
+		return hit
+
+	if not snap_enabled:
+		_snapped = false
+		return null
+
+	var release := _release_deg()
+	if _snapped and _target != null and is_instance_valid(_target) and _target.is_available():
+		if _off_deg(cam, vp, _target) <= release:
+			return _target
+
+	var best: Interactable = _probe_ring(cam, vp)
+	# 同一个目标已经被甩出释放角，就不再重新吸附它。
+	# 少了这一句，滞回形同虚设：环射线仍能打到它，
+	# 玩家怎么转都「粘」在上面，表现为吸附关不掉。
+	if best != null and best == _target and _off_deg(cam, vp, best) > release:
+		best = null
+	_snapped = best != null
+	return best
+
+
+## 以屏幕中心为圆心，按 snap_ring_deg 由内向外、每环 snap_dirs 个方向采样。
+## 只在中心射线未命中时调用 —— 场景里 < 15 个交互物，16 条射线的成本可忽略，
+## 但没有必要每帧都付。
+func _probe_ring(cam: Camera3D, vp: Viewport) -> Interactable:
+	var center: Vector2 = vp.get_visible_rect().size * 0.5
+	for ring: float in snap_ring_deg:
+		var r: float = _px_for_deg(cam, vp, ring)
+		if r <= 0.0:
+			continue
+		for i in snap_dirs:
+			var ang: float = TAU * float(i) / float(snap_dirs)
+			var px: Vector2 = center + Vector2(cos(ang), sin(ang)) * r
+			_snap_rays += 1
+			var t: Interactable = _cast(cam, px)
+			if t != null and t.is_available():
+				return t
+	return null
+
+
+func _cast(cam: Camera3D, px: Vector2) -> Interactable:
+	var from: Vector3 = cam.project_ray_origin(px)
+	var dir: Vector3 = cam.project_ray_normal(px)
 	var space: PhysicsDirectSpaceState3D = cam.get_world_3d().direct_space_state
 	if space == null:
 		return null
@@ -151,6 +219,81 @@ func _probe() -> Interactable:
 	if col is Interactable:
 		return col as Interactable
 	return null
+
+
+## 视口高度的一半对应多少像素/度。用 tan 而不是线性近似：
+## fov 75° 时线性近似在边缘会差 10% 以上，环半径会随视角漂。
+func _px_for_deg(cam: Camera3D, vp: Viewport, deg: float) -> float:
+	var half := deg_to_rad(cam.fov * 0.5)
+	if half <= 0.0:
+		return 0.0
+	var h2: float = vp.get_visible_rect().size.y * 0.5
+	return h2 * tan(deg_to_rad(deg)) / tan(half)
+
+
+## 目标当前偏离屏幕中心多少度（按像素半径反算，与吸附环同一套换算）
+func _angle_to_deg(cam: Camera3D, vp: Viewport, t: Interactable) -> float:
+	if cam.is_position_behind(t.global_position):
+		return 180.0
+	var center: Vector2 = vp.get_visible_rect().size * 0.5
+	var px: float = (cam.unproject_position(t.global_position) - center).length()
+	if px <= 0.001:
+		return 0.0
+	var half := deg_to_rad(cam.fov * 0.5)
+	var h2: float = vp.get_visible_rect().size.y * 0.5
+	return rad_to_deg(atan(tan(half) * px / h2))
+
+
+## 目标中心偏离多少度 —— **减去它自己的角半径**，得到「差多少度才真的脱离它」。
+##
+## 为什么不能直接用中心夹角做滞回判据：代理体本身就有角尺寸
+## （药盒 0.13 m 在 1.3 m 处约 2.9° 半角）。用中心夹角的话，
+## 「已经贴住物件边缘」和「完全在空处」会被算成同一个数值，
+## 释放角一旦小于代理半角，吸附窗口就空了 —— 表现为「吸附从来没生效过」。
+func _off_deg(cam: Camera3D, vp: Viewport, t: Interactable) -> float:
+	return maxf(0.0, _angle_to_deg(cam, vp, t) - _angular_radius_deg(cam, t))
+
+
+## 代理体的角半径（度）。取碰撞形状最大半边长，不用半对角线：
+## 对角线会把方盒的四个角算进去，虚高 1.7 倍，释放角跟着虚高。
+func _angular_radius_deg(cam: Camera3D, t: Interactable) -> float:
+	var r := 0.0
+	for c in t.get_children():
+		if c is CollisionShape3D:
+			var s: Shape3D = (c as CollisionShape3D).shape
+			if s is BoxShape3D:
+				var b := (s as BoxShape3D).size
+				r = maxf(r, maxf(b.x, maxf(b.y, b.z)) * 0.5)
+			elif s is SphereShape3D:
+				r = maxf(r, (s as SphereShape3D).radius)
+	var d: float = cam.global_position.distance_to(t.global_position)
+	if d <= 0.001:
+		return 90.0
+	return rad_to_deg(atan(r / d))
+
+
+func _release_deg() -> float:
+	var maxr := 0.0
+	for r in snap_ring_deg:
+		maxr = maxf(maxr, r)
+	return maxr * snap_release_factor
+
+
+## 当前目标是否靠吸附得到
+func is_snapped() -> bool:
+	return _snapped
+
+
+## 上一次探测用了几条辅助射线（中心命中时应为 0）
+func snap_probe_count() -> int:
+	return _snap_rays
+
+
+func _ensure_camera() -> Camera3D:
+	if _camera != null and is_instance_valid(_camera):
+		return _camera
+	_camera = _resolve_camera()
+	return _camera
 
 
 func _resolve_camera() -> Camera3D:

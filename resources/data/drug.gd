@@ -3,8 +3,8 @@ extends Resource
 ## 药品定义（M7 · T7.1）
 ##
 ## 字段严格对应 DESIGN M7：名称 / 规格 / 模型引用 / 格位 ID。
-## 刻意只有这四项 —— 需求 3.4 明确不显示适应症、用法用量、禁忌，
-## 所以这些字段在数据层就**不存在**，而不是「有但不显示」。
+## 刻意只有这四项（M13 另加一个**引用**，见 `counsel`）—— 需求 3.4 明确不显示
+## 适应症、用法用量、禁忌，所以这些字段在数据层就**不存在**，而不是「有但不显示」。
 ## 数据里没有的东西，代码再怎么写错也漏不到界面上。
 ##
 ## 为什么用 Resource 而不是 JSON / 字典常量：
@@ -28,6 +28,41 @@ extends Resource
 ## 药盒模型。M2 的资产精细化（T2.4–T2.8）尚未进行，当前为 null；
 ## M10 在模型为空时回退到程序化方块，因此这里允许留空而不是塞占位资源。
 @export var model_scene: PackedScene
+
+## 用药交代（M13）。**只有引用，没有文本** —— 这是 M7 红线能保住的前提。
+##
+## 交代文案本身在 `MedicationCounsel` 里（`resources/data/counsel/*.tres`），
+## 面板只认那个资源，清单与药品信息面板不认它，两条通道天然分开。
+## 若以后有人想在清单里「顺手显示用法」，改的是面板而不是这里 ——
+## 数据层不提供文本，误用就无从发生。
+##
+## 允许为 null：M7 的三份数据在 M13 之前就存在，且将来可能出现
+## 「无交代文案的占位药」。缺文案由 `Prescription.counsels_complete()` 统一暴露，
+## 不在 `is_valid()` 里拦 —— 否则老数据一加载就被判非法，报错点离现场太远。
+@export var counsel: MedicationCounsel
+
+## 形似药（M18）。同通用名、不同剂型或规格，摆在目标药旁边的那个「本来可以拿错」的东西。
+##
+## 为什么放在 `Drug` 里而不是另建资源：它是**一对一的展示属性**，
+## 没有独立生命周期、不需要出处追溯、也不参与任何流程判断。
+## 另建一个 Resource 类 + 生成器 + 验收，换来的是同一份数据要维护两处引用。
+##
+## 与 `counsel` 的区别要看清：counsel 单独成资源是因为**界面不许读到用法**
+## （M7 红线的直接后果）；形似药的名字与规格本来就是要给人看的，
+## 不存在「被误读」的口子，所以可以挂在 Drug 上。
+@export var decoy_name: String = ""
+@export var decoy_spec: String = ""
+
+
+## 是否配置了形似药。空则不摆 —— 允许留空，免得给「还没想好」的药品
+## 逼出一个占位名字，那种占位名字最后一定会被当成真的。
+func has_decoy() -> bool:
+	return not decoy_name.is_empty() and not decoy_spec.is_empty()
+
+
+## 形似药的展示契约（与 `to_item()` 同形，供 M18 的摆放与验收使用）
+func decoy_item() -> Dictionary:
+	return {"name": decoy_name, "spec": decoy_spec}
 
 
 ## 适配 UI 契约：ui/checklist_panel.gd 只认 {name, spec}。

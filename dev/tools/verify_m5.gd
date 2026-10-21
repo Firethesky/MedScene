@@ -184,11 +184,17 @@ func _check_small_object() -> void:
 	_expect(_target_id() == &"tiny", "正对时命中")
 	# 偏 2°：2.55 m 处横向偏移 8.9 cm。模型半宽仅 1.5 cm，只靠模型必然打不中；
 	# 代理半宽 12 cm，应当仍命中 —— 这一条才是「代理体生效」的判据。
+	#
+	# M15 起必须**关掉吸附**再测：否则命中可能来自准星吸附，
+	# 判据就从「代理体够大」悄悄变成「吸附够宽」，这条断言会变成假通过。
+	# 吸附本身由 verify_m15 单独验。
 	var yaw: float = _yaw_to(1.10, -2.05) - 2.0
+	_it.set("snap_enabled", false)
 	_rig.call("set_view_deg", yaw, 0.0)
 	_it.call("refresh")
-	_expect(_target_id() == &"tiny", "偏 2° 仍命中（代理体生效）",
+	_expect(_target_id() == &"tiny", "偏 2° 仍命中（代理体生效，吸附关闭）",
 		"实际 %s" % String(_target_id()))
+	_it.set("snap_enabled", true)
 
 
 func _check_distance_limit() -> void:

@@ -9,7 +9,9 @@ extends Interactable
 ## 模型来源：Drug.model_scene 目前全为 null（M2 的资产精细化没做），
 ## 这里回退到程序化方块 —— M7 的 docs/DATA.md §9 已把这条挂到 M10 名下。
 
-const SIZE := Vector3(0.13, 0.070, 0.060)
+## 盒体尺寸。唯一来源是 `DrugBoxVisual.SIZE` —— 形似药与药盒必须同尺寸，
+## 各写一份常量就是「改一处忘一处」的老路。
+const SIZE := DrugBoxVisual.SIZE
 ## 取药弧线的拱高（米）
 const PICK_ARC := 0.30
 
@@ -90,38 +92,19 @@ func kill_flight() -> void:
 
 # -------------------------------------------------------------------- 几何
 
+## 外观由 `DrugBoxVisual` 造（M18 抽出，形似药复用同一份），
+## 这里只补上药盒**独有**的那一件：命中体。
+##
+## 顺序不能反：`Interactable._ready` 会遍历子节点采集材质做高亮，
+## 几何必须在 `super()` 之前建好，否则就是「盒子上永远不会亮」这种查半天的问题。
+##
+## M18 起标签**加规格**（两行、字号 32）。M10 当时只写名称，理由是
+## 「1.5 m 外两行字会糊」——那时盒子旁边没有参照物，糊不糊无所谓。
+## 现在旁边摆了一盒同药不同规格的形似药，只写名称的话两盒看起来完全一样，
+## 「药名与规格核对」这条灰色条目就没有依据了。规格必须两边都写，对比才成立。
 func _build_visual() -> void:
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var mesh := BoxMesh.new()
-	mesh.size = SIZE
-	body.mesh = mesh
-	body.material_override = _mat(Color(0.90, 0.91, 0.94), 0.55)
-	add_child(body)
-
-	# 标签条：三种药三个颜色。真标签（贴图 / Label3D）留给 M11 ——
-	# 在 1.5 m 外，一个色条比一行小字更容易分辨。
-	var stripe := MeshInstance3D.new()
-	stripe.name = "Stripe"
-	var sm := BoxMesh.new()
-	sm.size = Vector3(SIZE.x * 0.72, 0.020, 0.002)
-	stripe.mesh = sm
-	stripe.material_override = _mat(_stripe_color(index), 0.5)
-	stripe.position = Vector3(0.0, 0.010, -SIZE.z * 0.5 - 0.0015)
-	add_child(stripe)
-
-	# 药名：只写名称（需求 3.4 只允许名称与规格，这里连规格都不写，
-	# 因为 1.5 m 外两行字一定糊在一起）
-	var label := Label3D.new()
-	label.name = "Name"
-	label.text = drug.name if drug != null else ""
-	label.font_size = 40
-	label.pixel_size = 0.0006
-	label.modulate = Color(0.14, 0.16, 0.20)
-	label.outline_size = 0
-	label.rotation_degrees.y = 180.0
-	label.position = Vector3(0.0, -0.016, -SIZE.z * 0.5 - 0.002)
-	add_child(label)
+	DrugBoxVisual.build(self, drug.name if drug != null else "",
+		drug.spec if drug != null else "", index, 32)
 
 	# 命中体比模型大一圈（M5 的代理体思路）：2 m 外仍能稳定对准
 	var cs := CollisionShape3D.new()
@@ -130,21 +113,3 @@ func _build_visual() -> void:
 	shape.size = SIZE + Vector3(0.05, 0.05, 0.05)
 	cs.shape = shape
 	add_child(cs)
-
-
-func _stripe_color(i: int) -> Color:
-	match i % 3:
-		0:
-			return Color(0.72, 0.26, 0.24)   # 红
-		1:
-			return Color(0.24, 0.44, 0.72)   # 蓝
-		_:
-			return Color(0.30, 0.56, 0.34)   # 绿
-
-
-func _mat(color: Color, rough: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	m.metallic = 0.0
-	return m

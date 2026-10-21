@@ -39,10 +39,15 @@ Resource 的额外收益：类型安全（`drug.name` 拼错编译期报错）�
 | `spec` | `String` | 规格，形如「0.25g × 24 粒」 |
 | `cabinet_slot` | `int` (0–3) | 药柜格位编号，对应 `CabinetSlot_1..3` 锚点 |
 | `model_scene` | `PackedScene` | 药盒模型，当前为 `null`（资产精细化未做） |
+| `counsel` | `MedicationCounsel` | 用药交代**引用**（M13 新增），可为空；只存指针，不存文本 |
 
 **没有适应症、用法用量、禁忌字段。** 需求 3.4 要求不显示这些内容，最彻底的做法是
 数据层就不存在这些字段 —— 数据里没有的东西，代码怎么写错也漏不到界面上。
 验收里同时检查了「无禁用词」和「无隐藏字段」（`indication` / `dosage` / `contraindication`）。
+
+M13 加的是 `counsel` **引用**而不是文本字段，红线仍然成立：引用没有内容，
+清单与药品信息面板即便拿到 `Drug` 也读不出用法。交代文案独立在
+`resources/data/counsel/*.tres`，只有交代面板认识它。详见 `docs/CONTENT.md`。
 
 ### 3.1 为什么 `cabinet_slot` 默认是 0 而不是 1
 

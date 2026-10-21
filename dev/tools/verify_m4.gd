@@ -1,8 +1,11 @@
 extends SceneTree
-## M4 验收检查：相机限位、位置锁定、鼠标模式状态机
+## M4 验收检查：相机位置锁定、俯仰限位、鼠标模式状态机
 ##
-## 这些项目靠截图看不出来 —— 限位差 2° 画面几乎没区别，但 M10 的取药会失败。
-## 因此全部做成确定性断言：直接给相机灌入远超限位的鼠标增量，检查裁剪结果。
+## M15 起偏航**取消 ±180° 限位**（需求 §6：360° 连续旋转、任意方向可达），
+## 所以本脚本原来那两条「裁剪到 ±180°」的断言被改写成连续性判据：
+##   - 同向连续输入 → `yaw_raw_deg` 单调递增，越过 180°/360° 都不裁剪
+##   - 单帧步进有上界（无跳变）、全程无反向（无回弹）
+## 这不是放宽标准，是判据随需求变化：原来防「转不过去」，现在防「转起来打摆子」。
 ##
 ## 用法：
 ##   godot --headless --path . --script res://dev/tools/verify_m4.gd
@@ -10,13 +13,16 @@ extends SceneTree
 const SCENE_PATH := "res://scenes/main.tscn"
 ## 相机在 main.tscn 中的预期位置，与 docs/SPACE.md §5 的 CameraAnchor 一致
 const EXPECTED_POS := Vector3(0, 1.20, 0.25)
-const YAW_LIMIT := 180.0
+## M15 已取消的旧限位值。保留常量只用于「断言它不再生效」
+const LEGACY_YAW_LIMIT := 180.0
 const PITCH_MIN := -60.0
 const PITCH_MAX := 60.0
 ## 角度容差（度）
 const TOL := 0.05
 ## 一次「狂甩鼠标」的像素增量，远大于任何限位所需
 const HUGE := 100000.0
+## 单帧允许的最大偏航步进（度）。超过这个量级只可能是 wrap 跳变或插值穿过圆周
+const MAX_STEP_PER_FRAME := 90.0
 
 var _fail := 0
 var _rig: Node3D
@@ -57,7 +63,7 @@ func _process(_delta: float) -> bool:
 func _run() -> void:
 	print("=== M4 验收检查 ===")
 	_check_immobile()
-	_check_yaw_limit()
+	_check_yaw_free()
 	_check_pitch_limit()
 	_check_no_overshoot()
 	_check_mode_switch()
@@ -84,25 +90,31 @@ func _check_immobile() -> void:
 		print("  ✗ 相机初始位置 %v 与 CameraAnchor %v 不一致" % [before, EXPECTED_POS])
 
 
-# -------------------------------------------------------------------- 限位
+# ------------------------------------------------------- 偏航自由（M15 · 360°）
 
-func _check_yaw_limit() -> void:
+func _check_yaw_free() -> void:
 	# 鼠标左甩（rel.x 为负）→ 偏航增大
 	_rig.call("set_view_deg", 0.0, 0.0)
 	_rig.call("apply_look_delta", Vector2(-HUGE, 0))
-	var left: float = _state()["target_yaw_deg"]
+	var left: float = _state()["target_yaw_raw_deg"]
 	# 鼠标右甩 → 偏航减小
 	_rig.call("set_view_deg", 0.0, 0.0)
 	_rig.call("apply_look_delta", Vector2(HUGE, 0))
-	var right: float = _state()["target_yaw_deg"]
+	var right: float = _state()["target_yaw_raw_deg"]
+	# 显示值必须落在 (-180, 180]
+	var disp: float = absf(float(_state()["yaw_deg"]))
 
-	print("[偏航] 左甩 → %.1f° / 右甩 → %.1f°（限位 ±%.0f°）" % [left, right, YAW_LIMIT])
-	if absf(left - YAW_LIMIT) > TOL:
+	print("[偏航] 左甩 → %.1f° / 右甩 → %.1f°（旧限位 ±%.0f° 已取消）"
+		% [left, right, LEGACY_YAW_LIMIT])
+	if left <= LEGACY_YAW_LIMIT + TOL:
 		_fail += 1
-		print("  ✗ 正向偏航未裁剪到 +%.0f°" % YAW_LIMIT)
-	if absf(right + YAW_LIMIT) > TOL:
+		print("  ✗ 正向偏航仍被裁剪在 +%.0f° 以内" % LEGACY_YAW_LIMIT)
+	if right >= -LEGACY_YAW_LIMIT - TOL:
 		_fail += 1
-		print("  ✗ 负向偏航未裁剪到 -%.0f°" % YAW_LIMIT)
+		print("  ✗ 负向偏航仍被裁剪在 -%.0f° 以内" % LEGACY_YAW_LIMIT)
+	if disp > 180.0 + TOL:
+		_fail += 1
+		print("  ✗ 显示值未取模到 (-180, 180]：%.1f°" % disp)
 
 
 func _check_pitch_limit() -> void:
@@ -123,28 +135,35 @@ func _check_pitch_limit() -> void:
 		print("  ✗ 低头未裁剪到 %.0f°" % PITCH_MIN)
 
 
-# -------------------------------------------------------------- 无过冲 / 无回弹
+# ------------------------------------------------- 360° 连续 / 无跳变 / 无回弹
 
 func _check_no_overshoot() -> void:
-	# 平滑追值时若用过冲型插值，实际角度会短暂越过目标再回来（回弹）。
-	# 这里连续喂增量并逐帧采样，断言实际角度始终不越限、且不反向。
+	# 平滑追值时若用过冲型插值，实际角度会短暂越过目标再回来（回弹）；
+	# 若在平滑层对角度取模，越过 180° 时会从 +180 跳到 -180，表现为「突然甩头」。
+	# 这里连续喂增量并逐帧采样，断言 raw 角度单调、步进有上界、累计转过一圈以上。
 	_rig.call("set_view_deg", 0.0, 0.0)
-	var worst := 0.0
 	var reversed := false
+	var max_step := 0.0
 	var last := 0.0
-	for i in 60:
-		_rig.call("apply_look_delta", Vector2(-2000, 0))
+	# 每帧 30 px ≈ 3.8°：单帧增量必须小于阈值，否则测的是「鼠标瞬移」而不是「跳变」
+	for i in 200:
+		_rig.call("apply_look_delta", Vector2(-30, 0))
 		_rig.call("_process", 1.0 / 60.0)
-		var cur: float = _state()["yaw_deg"]
-		worst = maxf(worst, absf(cur))
-		if cur < last - 0.001:
+		var cur: float = _state()["yaw_raw_deg"]
+		var step: float = cur - last
+		max_step = maxf(max_step, absf(step))
+		if step < -0.001:
 			reversed = true
 		last = cur
-	print("[平滑] 连续转向最大偏航 %.2f°（限位 %.0f°）/ 出现反向回退：%s"
-		% [worst, YAW_LIMIT, "是" if reversed else "否"])
-	if worst > YAW_LIMIT + TOL:
+	print("[平滑] 连续转向累计 %.1f°（应 > 360）/ 单帧最大步进 %.1f° / 反向回退：%s"
+		% [last, max_step, "是" if reversed else "否"])
+	if last <= 360.0:
 		_fail += 1
-		print("  ✗ 实际角度越过了限位")
+		print("  ✗ 累计偏航不足一圈（%.1f°），可能仍在某处被裁剪" % last)
+	if max_step > MAX_STEP_PER_FRAME:
+		_fail += 1
+		print("  ✗ 单帧步进 %.1f° 超过上限 %.0f°（疑似 wrap 跳变）"
+			% [max_step, MAX_STEP_PER_FRAME])
 	if reversed:
 		_fail += 1
 		print("  ✗ 角度出现回弹")
@@ -169,9 +188,10 @@ func _check_mode_switch() -> void:
 		_fail += 1
 		print("  ✗ 松开右键未恢复光标模式")
 
-	# 切换过程不得改变视角 —— 这是「无跳变」的判据
-	var dyaw: float = absf(after["yaw_deg"] - before["yaw_deg"])
-	var dpitch: float = absf(after["pitch_deg"] - before["pitch_deg"])
+	# 切换过程不得改变视角 —— 这是「无跳变」的判据。
+	# 用 raw 值：偏航已经可以超过 180°，用取模值比较会在跨越边界时误报 360° 差值。
+	var dyaw: float = absf(float(after["yaw_raw_deg"]) - float(before["yaw_raw_deg"]))
+	var dpitch: float = absf(float(after["pitch_deg"]) - float(before["pitch_deg"]))
 	print("[跳变] 模式切换前后视角差 偏航 %.4f° / 俯仰 %.4f°" % [dyaw, dpitch])
 	if dyaw > TOL or dpitch > TOL:
 		_fail += 1

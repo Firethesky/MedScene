@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="ReviewRuleSet" format=3]
+
+[ext_resource type="Script" path="res://resources/data/review_rule.gd" id="1_86bnf"]
+[ext_resource type="Script" path="res://resources/data/review_rule_set.gd" id="2_5m07s"]
+
+[sub_resource type="Resource" id="Resource_5tvt8"]
+resource_name = "counsel_missing"
+script = ExtResource("1_86bnf")
+id = "counsel_missing"
+title = "未告知用药方法"
+correct_action = "奥美拉唑：早餐前 30–60 分钟，整粒吞服不可咀嚼
+布洛芬：餐后服、避免空腹，缓释胶囊不可掰开或嚼碎
+阿莫西林：先确认青霉素过敏史，过敏者禁用"
+fact_key = "counseled"
+
+[sub_resource type="Resource" id="Resource_sti4e"]
+resource_name = "identity_check"
+script = ExtResource("1_86bnf")
+id = "identity_check"
+kind = 1
+title = "身份核对"
+correct_action = "真实药房发药前核对患者姓名、年龄与处方号"
+
+[sub_resource type="Resource" id="Resource_lku1m"]
+resource_name = "drug_name_check"
+script = ExtResource("1_86bnf")
+id = "drug_name_check"
+kind = 1
+title = "药名与规格核对"
+correct_action = "真实药房取药后核对药名、规格与剂型，形似药是主要风险点"
+
+[resource]
+resource_name = "review_rules"
+script = ExtResource("2_5m07s")
+rules = Array[ExtResource("1_86bnf")]([SubResource("Resource_5tvt8"), SubResource("Resource_sti4e"), SubResource("Resource_lku1m")])

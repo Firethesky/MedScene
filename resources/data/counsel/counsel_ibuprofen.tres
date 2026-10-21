@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="MedicationCounsel" format=3]
+
+[ext_resource type="Script" path="res://resources/data/medication_counsel.gd" id="1_pawme"]
+
+[resource]
+resource_name = "C-IB-02"
+script = ExtResource("1_pawme")
+code = "C-IB-02"
+points = Array[String](["餐后服用，避免空腹，减少胃部刺激", "缓释胶囊不可掰开或嚼碎，须整粒吞服"])
+source = "《布洛芬缓释胶囊说明书》【用法用量】【注意事项】"

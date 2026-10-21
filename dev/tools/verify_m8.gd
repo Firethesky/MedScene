@@ -232,6 +232,10 @@ func _check_round_trip(tag: String) -> void:
 	_expect(_boxes_in_slots() == 3, "药盒全部回柜", "%d / 3" % _boxes_in_slots())
 	_expect(_screen_status().contains("等待患者"), "屏幕复位", _screen_status())
 
+	# M14：回到待机 REVIEW_DELAY 后会打开复盘页。下一轮开始前必须先关掉它，
+	# 否则 Phase 闸会把 F 拦在门外（第二轮第一下 F 变成「关复盘」，步骤不动）。
+	await _skip_review()
+
 
 func _check_rounds_identical(a: Dictionary, b: Dictionary) -> void:
 	print("[一致性] 第二轮与第一轮的状态快照")
@@ -413,6 +417,20 @@ func _wait_seconds(sec: float, max_frames: int = 20000) -> void:
 	while _elapsed - t0 < sec and n < max_frames:
 		await process_frame
 		n += 1
+
+
+## M14：关掉本轮复盘页。回到待机 REVIEW_DELAY 后它会自动打开，
+## 脚本要继续跑就得先关（与真人操作一致：看完复盘按 F 继续）。
+##
+## 不能直接调 dismiss_review 了事：页面还没开出来时它返回 false，
+## 0.3 s 的最小停留也会挡。所以先等它开，再等过防抖。
+func _skip_review() -> void:
+	await _wait_seconds(0.5)
+	if not bool(_director.call("is_review_open")):
+		return
+	await _wait_seconds(0.35)
+	_director.call("dismiss_review")
+	await process_frame
 
 
 func _expect(ok: bool, label: String, detail: String = "") -> void:

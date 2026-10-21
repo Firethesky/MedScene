@@ -10,4 +10,6 @@
 resource_name = "P-20261020-01"
 script = ExtResource("5_fqrcy")
 patient_id = "P-20261020-01"
+patient_name = "陈志远"
+patient_age = 42
 drugs = Array[ExtResource("1_m8uvc")]([ExtResource("2_rf6j7"), ExtResource("3_uk5rr"), ExtResource("4_pp2h4")])

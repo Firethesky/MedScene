@@ -93,6 +93,42 @@ signal patient_offscreen_changed(active: bool, side: int)
 ## 但玩家同时得能转身面向药柜。占锁就转不了身，两个需求直接打架。
 signal panel_requested(panel: StringName, open: bool, passive: bool)
 
+## 玩家在交付步选择「告知用药」（M14 接入，M19 消费）
+##
+## 与 `panel_requested` 分开，因为语义不同：前者是「打开某个已有面板」，
+## 这里是「一个流程动作被接受，请把交代内容呈现出来」。
+## M19 的交代面板订阅本信号；M14 自己只负责记录事实，不认识任何 UI。
+signal counsel_requested()
+
+## 本轮复盘页应当打开（M14 接入，M19 消费）
+## record: RoundRecord，本轮事实。**已经定格**，不会被下一轮覆盖。
+##
+## 时机：回到待机之后（不是交付那一下）。患者已经走完、药盒已回柜、
+## 屏幕已复位，复盘是「这一轮结束后的事」，不是「交付的后续动画」。
+signal review_requested(record)
+
+## 复盘页已关闭（M14 接入，M19 消费）
+##
+## 两个来源：玩家关页（`dismiss_review`）与按 R 复位（`reset` 强制关页）。
+## 面板只认这一个信号收尾，不需要知道是谁触发的。
+signal review_dismissed()
+
+## 步骤指引状态变化（M16 接入，HUD 消费）
+##
+## active: 是否该显示指引（false = 已对准目标 / 复盘阶段 / 本步无目标）
+## side:   0 = 目标在画面内（3D 标记已由 StepGuide 自己画）；-1 左 / +1 右 = 目标在画面外，
+##         由 HUD 在屏幕边缘画箭头 + text
+## text:   动作文案（「扫描处方」「取药（第 2/3 盒）」），HUD 负责补「◀ 转身 · 」这类方位词
+## target_is_patient: 本步目标就是患者本人（CALL_PATIENT）
+##
+## **target_is_patient 是给 HUD 用的优先级依据**：患者不在画面时 M9 也会发
+## `patient_offscreen_changed`，两条引导会指同一个方向。规则是「当前步骤目标 == 患者时，
+## M9 的引导不显示」——这条规则必须由同时看得见两条信号的一方执行，那就是 HUD。
+## 放在 StepGuide 里执行等于让它替 M9 做决定，是模块越界。
+##
+## 只在状态变化时发射：每帧发一次会让 HUD 每帧重启淡入，箭头会闪。
+signal step_guide_changed(active: bool, side: int, text: String, target_is_patient: bool)
+
 
 func _ready() -> void:
 	# Autoload 节点不应被子节点树的变化影响，保持在根节点下即可。

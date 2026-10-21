@@ -12,6 +12,9 @@
 [ext_resource type="Script" path="res://scripts/actor/patient_stage.gd" id="10_yc10j"]
 [ext_resource type="PackedScene" path="res://scenes/station.tscn" id="11_jscy8"]
 [ext_resource type="Script" path="res://scripts/business/station.gd" id="12_pm3ni"]
+[ext_resource type="PackedScene" path="res://scenes/step_guide.tscn" id="13_guide"]
+[ext_resource type="PackedScene" path="res://scenes/call_panel_display.tscn" id="14_cpd"]
+[ext_resource type="PackedScene" path="res://scenes/signs.tscn" id="15_signs"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_y6deb"]
 albedo_color = Color(0.3, 0.33, 0.37, 1)
@@ -2200,3 +2203,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, 2.72, -2.5)
 light_color = Color(1, 0.95, 0.88, 1)
 light_energy = 0.32
 omni_range = 3.4
+
+[node name="StepGuide" type="Node3D" parent="." unique_id=2035325325 instance=ExtResource("13_guide")]
+
+[node name="CallPanelDisplay" type="Node3D" parent="Equipment" unique_id=1047291836 instance=ExtResource("14_cpd")]
+
+[node name="Signs" type="Node3D" parent="." unique_id=1873462015 instance=ExtResource("15_signs")]

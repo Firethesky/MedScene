@@ -1,10 +1,14 @@
 [gd_resource type="Resource" script_class="Drug" format=3]
 
-[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_w3x3b"]
+[ext_resource type="Resource" path="res://resources/data/counsel/counsel_omeprazole.tres" id="1_18ffq"]
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="2_n8mc5"]
 
 [resource]
 resource_name = "奥美拉唑肠溶胶囊"
-script = ExtResource("1_w3x3b")
+script = ExtResource("2_n8mc5")
 name = "奥美拉唑肠溶胶囊"
 spec = "20mg × 14 粒"
+decoy_name = "奥美拉唑镁肠溶片"
+decoy_spec = "20mg × 7 片"
 cabinet_slot = 3
+counsel = ExtResource("1_18ffq")

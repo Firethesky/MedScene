@@ -37,6 +37,15 @@ func _extra_available() -> bool:
 	return actions.has(int(Director.current_step))
 
 
+## 名称标签默认取物件名（"处方单"），而提示取动作名（"按 F · 接单"）——
+## 这两句在 StepProxy 里刚好分别对应 prompt_text 与 get_prompt()。
+## 不在这里赋值的话，每个代理都要在 station 里重复写一次 label_text。
+func _ready() -> void:
+	if label_text.is_empty():
+		label_text = prompt_text
+	super()
+
+
 ## 当前步骤用不到这个物件时，只显示物件名，**不显示「按 F」** ——
 ## 让人以为能按、按下去却弹「现在不需要」，比直接不提示更糟。
 func get_prompt() -> String:

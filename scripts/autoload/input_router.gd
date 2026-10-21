@@ -41,8 +41,12 @@ func _input(event: InputEvent) -> void:
 
 	# F 键分发（M5 · T5.5）。面板打开时不转发 —— 面板内用鼠标点击，
 	# 两套输入不混。这里只负责「转发」，具体执行由 Interactor 决定。
+	#
+	# M14：复盘阶段也不转发。复盘页还没落地时（M19 之前）没有面板去占锁，
+	# 若照常转发，关页的那一下 F 会同时被 Interactor 收到 —— 复盘一关就直接叫了
+	# 下一位患者。关页本身由 Director 的 _unhandled_input 消费，不经过这里。
 	if event.is_action_pressed("interact"):
-		if _ui_locks == 0:
+		if _ui_locks == 0 and not Director.is_review_open():
 			EventBus.interact_requested.emit()
 		return
 

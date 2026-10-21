@@ -1,0 +1,15 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scenes/call_panel_display.gd" id="1_cpd"]
+[ext_resource type="PackedScene" path="res://ui/call_panel_screen.tscn" id="2_cps"]
+
+[sub_resource type="QuadMesh" id="QuadMesh_call"]
+size = Vector2(0.205, 0.082)
+
+[node name="CallPanelDisplay" type="Node3D"]
+script = ExtResource("1_cpd")
+
+[node name="Screen" type="MeshInstance3D" parent="."]
+mesh = SubResource("QuadMesh_call")
+
+[node name="Viewport" parent="." instance=ExtResource("2_cps")]

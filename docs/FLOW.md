@@ -2,12 +2,12 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | v1.0 |
-| 日期 | 2026-10-20 |
-| 对应模块 | M8 流程导演（T8.1–T8.5） |
-| 权威实现 | `scripts/autoload/director.gd` |
-| 广播契约 | `scripts/autoload/event_bus.gd`（`step_changed` / `round_reset`） |
-| 自动验收 | `dev/tools/verify_m8.gd`（66 项断言） |
+| 文档版本 | v1.1（补第二轮 M14：告知分支与复盘） |
+| 日期 | 2026-10-21 |
+| 对应模块 | M8 流程导演（T8.1–T8.5）+ M14 流程扩展（T14.1–T14.5） |
+| 权威实现 | `scripts/autoload/director.gd`、`scripts/autoload/round_record.gd` |
+| 广播契约 | `scripts/autoload/event_bus.gd`（`step_changed` / `round_reset` / `counsel_requested` / `review_requested` / `review_dismissed`） |
+| 自动验收 | `dev/tools/verify_m8.gd`（66 项）、`dev/tools/verify_m14.gd`（60 项） |
 | 手工验收 | `dev/dev_m8.tscn`（F 推进 / R 复位 / P 截图） |
 
 ---
@@ -226,3 +226,137 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 清单门禁：未勾完不许放入扫描区 | M10（`required_step = PLACE_ON_SCANNER` 已经够用） |
 | 清单是否在扫描后自动展开 | M10/M11 决策（当前需玩家按 Tab） |
 | 每步停留时长、toast 文案与节奏 | M11 |
+
+---
+
+## 11. 第二轮扩展（M14）：告知分支与复盘
+
+> 这一节是 M14 落地后的补充。第 3–7 节描述的 8 步主干**一个字没改**，本节只加两样东西：
+> 交付步的第二个动作（`in_place`）与轮次结束后的复盘阶段（`Phase`）。
+
+### 11.1 `request()` 从两分支变三分支
+
+```
+request(action)
+  ├─ 命中 FLOW[step].accept    → 迁移（_advance_to）
+  ├─ 命中 FLOW[step].in_place  → 接受、记录、**不迁移**
+  └─ 都不命中                   → 拒绝 + step_blocked
+```
+
+`in_place` 只有一条：`DELIVER` 步的 `counsel`（告知用药）。
+
+| 步骤 | accept | in_place | next |
+|---|---|---|---|
+| DELIVER | `deliver` | `counsel` | IDLE |
+
+**为什么写进迁移表而不是给 Station 加开关**：一旦由业务层判断「这一步还能做什么」，
+「哪一步能做什么」就有了两个出处，第一轮「流程只走 `request()`」的约定当场失效。
+写进表里，加一条动作就是加一个键，流程规则仍然只有一个出处。
+
+返回值语义也随之变了：`true` = **动作被接受**，不等于「已迁移」。
+分辨结果要看 `current_step` 与 `is_pending()`。
+
+### 11.2 复盘时机：回到待机之后
+
+```
+交付 F ──→ step_leaving(DELIVER) ──→ 患者滑出 1.5 s
+        └─→ loop_delay 3.0 s ──→ step_changed(IDLE) + round_reset
+                                   └─→ 0.4 s ──→ Phase.REVIEW + review_requested
+```
+
+三个数字各管一件事，不要混：
+
+| 常量 | 值 | 管什么 |
+|---|---|---|
+| `LOOP_DELAY` | 3.0 s | 患者滑出的唯一窗口。**必须 > `slide_out_time`（1.5 s）** |
+| `REVIEW_DELAY` | 0.4 s | 等 `round_reset` 的画面变化落定，再盖复盘卡片 |
+| `MIN_REVIEW_MS` | 300 ms | 只做防抖（连按两下 F），不再承担「等患者走完」 |
+
+**为什么不在交付那一下开复盘**：初稿是这么设计的，代价是 `step_leaving` 也被推迟到关页时，
+患者会在 `round_reset` 前被抹掉一半；为了盖住这个洞，`loop_delay` 要降到 0.6 并靠
+「最小停留 1.8 s > 滑出 1.5 s」兜底，连带 `verify_m11` 三条断言要改写。
+改成「回到待机后开」之后，`loop_delay` 保持 3.0，那三条断言原样通过，`MIN_REVIEW_MS`
+退回纯防抖。**代价**是复盘时画面已复位（患者离场、药盒回柜），步骤条显示 1/8 ——
+这是「本轮已结束」的正确表达，不是瑕疵。
+
+### 11.3 记录：先定格，再清场
+
+`RoundRecord` 只有三个事实字段，**不存判断**（判断在 `ReviewRuleSet.evaluate()`）：
+
+| 字段 | 写入时机 |
+|---|---|
+| `counseled` | `in_place` 的 `counsel` 被接受 |
+| `picked` | `checklist_toggled` 后取已勾选数（用 size 不用自增，勾了又取消会算多） |
+| `delivered` | `deliver` 被接受 |
+
+生命周期是这一节最容易写错的地方：
+
+```
+_advance_to(IDLE) 的定时器到期
+   ├─ _archive_round()   ← 先把 _record 定格成 _last_record，再起一条新记录
+   └─ _go_to(IDLE)
+        └─ _cleanup_round()  ← 清 _checked_idx、广播 round_reset
+```
+
+顺序反过来（先清场再定格）不会报错，只会让复盘页永远显示「本轮全部合规」——
+**看起来完全正常的一种错**，比崩溃难查。`verify_m14` 有一条断言专门盯
+「`round_reset` 之后 `last_record()` 仍然带着 `counseled / picked / delivered`」。
+
+### 11.4 复盘期间的三道闸
+
+| 闸 | 位置 | 作用 |
+|---|---|---|
+| `request()` 顶部判 Phase | `director.gd` | 只接受 `dismiss_review`，其余一律拒绝 |
+| `allowed_actions()` 返回空 | `director.gd` | 让 `StepProxy` 不再显示「按 F · xxx」 |
+| `InputRouter` 不转发 F | `input_router.gd` | 关页那一下的 F 不会同时被 `Interactor` 收到 |
+
+第三道闸是关键：若照常转发，关页的 F 会先被 `Interactor` 用掉，
+`request(call)` 在 Phase 刚切回 RUNNING 的瞬间被接受 —— **复盘一关就直接叫了下一位患者**。
+
+关页的输入路径（M14 阶段）：
+
+```
+F ──→ InputRouter（REVIEW 时不转发 interact）
+   ──→ Director._unhandled_input → dismiss_review() → set_input_as_handled()
+```
+
+M19 的复盘面板落地后会 `push_ui_lock()` 并在自己的 `_unhandled_input` 里消费 F，
+那时 `is_ui_locked()` 为真、事件已被标记处理，Director 这段兜底自然不再生效。
+保留它是为了让 dev 场景与验收脚本在没有面板的阶段也能一轮接一轮地跑。
+
+### 11.5 复位与复盘的关系
+
+| 场景 | 行为 |
+|---|---|
+| 复盘页开着时按 R | 关页（广播 `review_dismissed`）、丢记录、回待机 |
+| 回到待机后 0.4 s 内按 R | 延迟开页的协程发现 `_gen` 变了，直接退出，不弹页 |
+| 复盘页开着时 `jump_to(非 IDLE)` | `_go_to` 强制收页 —— 否则 Phase 卡在 REVIEW，F 永远不转发，看起来像键盘坏了 |
+
+### 11.6 验收（60 项）
+
+| 分组 | 项数 | 内容 |
+|---|---|---|
+| 迁移表 | 7 | 8 条仍在、DELIVER 的 accept / in_place / next、其余步无 in_place、8 步闭合不重复 |
+| 交互接线 | 4 | `RxPaperHit` 在 DELIVER 映射 `counsel`、接单映射未破、交付区仍负责 `deliver` |
+| 告知 | 6 | 待机拒绝、交付步接受且不迁移、信号发射、记录写入、重复告知安全 |
+| 复盘门控 | 22 | 未开页前 RUNNING、定格记录三项事实、payload 是同一对象、REVIEW 冻结、可用动作为空、0.3 s 防抖、关闭后清记录并恢复可用 |
+| 求值 | 6 | 跳过告知 → 1 条漏项且 id 正确、告知 → 0 条 |
+| 复位 | 4 | 复盘期间 R → 退出 REVIEW + 广播 + 清记录 + 回待机 |
+| 延迟窗口 | 3 | 0.4 s 内复位不弹页 |
+| 时长契约 | 4 | `LOOP_DELAY` 仍 3.0、> 滑出、`REVIEW_DELAY` 在区间内、最小停留可短于滑出 |
+
+```bash
+GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
+"$GODOT" --headless --path . --script res://dev/tools/verify_m14.gd
+```
+
+### 11.7 一个必须承认的过渡状态
+
+M14 阶段**还没有复盘页**（M19 才做）。所以：
+
+- `review_requested` 发出去没有消费者，画面不会出现任何东西；
+- 流程仍会进入 REVIEW 并冻结输入，玩家只能按 F 或 R 关掉这个「看不见的复盘」。
+
+这是刻意的分阶段结果，不是遗漏。验收脚本用 `dismiss_review()` 显式关页，
+等价于 M19 落地后玩家按 F。**若在 M19 之前要演示**，必须记得每轮结束后按一次 F，
+否则第二次叫号按不动 —— 现场排查时先看 `phase`。

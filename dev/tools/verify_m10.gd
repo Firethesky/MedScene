@@ -258,6 +258,9 @@ func _check_round() -> void:
 	_expect(_in_cabinet() == 3, "药盒回柜", "%d / 3" % _in_cabinet())
 	_expect(_stage.call("get_current_actor") == null, "患者已移除")
 
+	# M14：回到待机 REVIEW_DELAY 后会打开复盘页，后续操作前先关掉
+	await _skip_review()
+
 
 # -------------------------------------------------------------- 防重入（T10.8）
 
@@ -391,6 +394,16 @@ func _wait_seconds(sec: float, max_frames: int = 20000) -> void:
 	while _elapsed - t0 < sec and n < max_frames:
 		await process_frame
 		n += 1
+
+
+## M14：关掉本轮复盘页（回到待机后自动打开，脚本继续跑要先关）
+func _skip_review() -> void:
+	await _wait_seconds(0.5)
+	if not bool(_director.call("is_review_open")):
+		return
+	await _wait_seconds(0.35)
+	_director.call("dismiss_review")
+	await process_frame
 
 
 func _expect(ok: bool, label: String, detail: String = "") -> void:

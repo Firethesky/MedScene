@@ -77,20 +77,11 @@ func _process(_delta: float) -> void:
 
 ## 患者头部是否落在画面内。
 ##
-## 用投影判定而不是「角度阈值」：玩家可能低头看台面、也可能抬头看灯，
-## 横向角度算不出「患者此刻到底在不在画面里」。
-## 单独抽成函数是为了能在 headless 下被断言 —— 视口只有 100×100 时，
-## 投影矩阵依然是对的，判定逻辑可以照常验证。
+## 判定本体在 `ScreenProbe`（M16 抽出去的）：M16 的步骤指引问的是同一个问题，
+## 两处各写一份时，一边改了余量、另一边没改，屏幕上会出现两个互相矛盾的箭头。
+## 这里保留方法壳，因为 `verify_m9` 与 HUD 的历史路径都按这个名字读。
 func is_head_on_screen(cam: Camera3D, head: Vector3) -> bool:
-	var rect: Rect2 = get_viewport().get_visible_rect()
-	# 视口尚未初始化（窗口最小化等）：不判定，也不打扰玩家
-	if rect.size.x < 8.0 or rect.size.y < 8.0:
-		return true
-	if cam.is_position_behind(head):
-		return false
-	var margin: float = minf(rect.size.x, rect.size.y) * guidance_margin_ratio
-	var inner: Rect2 = rect.grow(-margin)
-	return inner.has_point(cam.unproject_position(head))
+	return ScreenProbe.is_on_screen(get_viewport(), cam, head, guidance_margin_ratio)
 
 
 # ---------------------------------------------------------------- 生命周期
@@ -217,18 +208,9 @@ func debug_leave() -> void:
 
 # ------------------------------------------------------------------ 边缘引导
 
-## 目标在视线的左侧还是右侧。用叉积而不是 signed_angle_to：
-## 后者「正方向是顺时针还是逆时针」在不同版本的文档里表述绕，
-## 叉积的符号是确定的 —— fwd × to 的 y 分量为负即目标在右。
+## 目标在视线的左侧还是右侧。判定本体在 `ScreenProbe`，理由同上。
 func _side_of(cam: Camera3D, target: Vector3) -> int:
-	var fwd: Vector3 = -cam.global_transform.basis.z
-	fwd.y = 0.0
-	var to: Vector3 = target - cam.global_position
-	to.y = 0.0
-	if fwd.length_squared() < 0.000001 or to.length_squared() < 0.000001:
-		return 1
-	var c: Vector3 = fwd.cross(to)
-	return 1 if c.y < 0.0 else -1
+	return ScreenProbe.side_of(cam, target)
 
 
 func _emit_guidance(active: bool, side: int) -> void:

@@ -1,10 +1,14 @@
 [gd_resource type="Resource" script_class="Drug" format=3]
 
-[ext_resource type="Script" path="res://resources/data/drug.gd" id="1_v0q6l"]
+[ext_resource type="Resource" path="res://resources/data/counsel/counsel_amoxicillin.tres" id="1_iipwv"]
+[ext_resource type="Script" path="res://resources/data/drug.gd" id="2_4vgxp"]
 
 [resource]
 resource_name = "阿莫西林胶囊"
-script = ExtResource("1_v0q6l")
+script = ExtResource("2_4vgxp")
 name = "阿莫西林胶囊"
 spec = "0.25g × 24 粒"
+decoy_name = "阿莫西林胶囊"
+decoy_spec = "0.5g × 12 粒"
 cabinet_slot = 1
+counsel = ExtResource("1_iipwv")

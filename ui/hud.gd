@@ -16,9 +16,16 @@ const TOAST_HOLD := 1.6
 const GUIDE_FADE_IN := 0.22
 const GUIDE_FADE_OUT := 0.18
 
+## 两条边缘引导的纵向位置（视口高度比例）。必须错开：
+## 患者引导 62%、步骤指引 50%，两者同时出现时上下分开、互不覆盖。
+## 步骤指引放 50% 是因为它与准星同高 —— 眼睛不必离开画面中心就能读到「该转身了」。
+const PATIENT_GUIDE_ANCHOR := 0.62
+const STEP_GUIDE_ANCHOR := 0.50
+
 @onready var _prompt: Label = $Root/Prompt
 @onready var _toast: Label = $Root/Toast
 @onready var _guidance: Label = $Root/Guidance
+@onready var _step_guide: Label = $Root/StepGuide
 @onready var _step_num: Label = $Root/StepBar/HBox/Num
 @onready var _step_name: Label = $Root/StepBar/HBox/Name
 @onready var _toggle_btn: Button = $Root/Toolbar/ChecklistBtn
@@ -28,12 +35,29 @@ const GUIDE_FADE_OUT := 0.18
 var _prompt_tween: Tween
 var _toast_tween: Tween
 var _guide_tween: Tween
+var _step_tween: Tween
+
+## 两条边缘引导的「逻辑状态」。**是否显示由 `_apply_guides()` 统一裁决**，
+## 不在各自的回调里直接淡入淡出 —— 优先级规则需要同时看见两条信号。
+var _patient_active := false
+var _patient_side := 0
+var _step_active := false
+var _step_side := 0
+var _step_text := ""
+var _step_patient := false
 
 
 func _ready() -> void:
 	_prompt.modulate.a = 0.0
 	_toast.modulate.a = 0.0
 	_guidance.modulate.a = 0.0
+	_step_guide.modulate.a = 0.0
+	# 纵向位置以常量为准（.tscn 里的值只是编辑器预览）：
+	# 两条引导的高度关系是契约，不能靠场景文件里两个手改的数字维持
+	_guidance.anchor_top = PATIENT_GUIDE_ANCHOR
+	_guidance.anchor_bottom = PATIENT_GUIDE_ANCHOR
+	_step_guide.anchor_top = STEP_GUIDE_ANCHOR
+	_step_guide.anchor_bottom = STEP_GUIDE_ANCHOR
 	EventBus.prompt_show.connect(_on_prompt_show)
 	EventBus.prompt_hide.connect(_on_prompt_hide)
 	EventBus.toast.connect(show_toast)
@@ -46,6 +70,8 @@ func _ready() -> void:
 	EventBus.round_reset.connect(_on_round_reset)
 	# M9：患者不在画面里时的边缘引导
 	EventBus.patient_offscreen_changed.connect(_on_patient_offscreen)
+	# M16：步骤指引（目标在画面外时由这里画箭头，在画面内时 StepGuide 自己画 3D 标记）
+	EventBus.step_guide_changed.connect(_on_step_guide_changed)
 	# M10：流程驱动面板开关（取药步自动展开清单）
 	EventBus.panel_requested.connect(_on_panel_requested)
 	_toggle_btn.pressed.connect(toggle_checklist)
@@ -109,7 +135,11 @@ func _apply_prescription(patient: String, items: Array[Dictionary]) -> void:
 ## 清单自己订阅 round_reset 清理，这里不重复处理。
 func _on_round_reset() -> void:
 	_drug_info.close()
-	_fade_guide(false)
+	_patient_active = false
+	_step_active = false
+	_step_patient = false
+	_step_text = ""
+	_apply_guides()
 
 
 ## 流程驱动的面板开关（M10）。被动模式只显示、不占 UI 锁。
@@ -131,36 +161,104 @@ func _on_panel_requested(panel: StringName, open: bool, passive: bool) -> void:
 ## 无音效（需求 6.4），无动画箭头 —— 只是一个会淡入的标签，
 ## 因为演示时讲解正在说话，屏幕上不该再出现一个抢注意力的动效。
 func _on_patient_offscreen(active: bool, side: int) -> void:
-	if not active:
-		_fade_guide(false)
-		return
-	_place_guidance(side)
-	_fade_guide(true)
+	_patient_active = active
+	_patient_side = side
+	_apply_guides()
 
 
-func _place_guidance(side: int) -> void:
+## 步骤指引（M16）。`side == 0` 表示目标在画面内 —— 那时 3D 标记已经在指了，
+## 边缘箭头再出现一次等于同一句话说两遍。
+func _on_step_guide_changed(active: bool, side: int, text: String,
+		target_is_patient: bool) -> void:
+	_step_active = active
+	_step_side = side
+	_step_text = text
+	_step_patient = target_is_patient
+	_apply_guides()
+
+
+## 两条边缘引导的唯一裁决处。
+##
+## 优先级规则（DESIGN_V2 §M16）：
+##   **当前步骤的目标就是患者时，M9 的「患者在此」不显示。**
+## 理由：两条引导会指向同一个方向，叠在一起既重复又分不清哪条是「现在该做的事」。
+## 其余步骤两者共存，纵向错开（62% / 50%）。
+##
+## 为什么规则放在 HUD：它是唯一同时看得见两条信号的地方。
+## 让 StepGuide 去压 M9，等于一个模块替另一个模块决定它的输出。
+func _apply_guides() -> void:
+	var show_step: bool = _step_active and _step_side != 0
+	var show_patient: bool = _patient_active and not (_step_active and _step_patient)
+
+	if show_step:
+		_place_edge(_step_guide, _step_side, _step_text, true)
+	_fade_edge(_step_guide, show_step, true)
+	if show_patient:
+		_place_edge(_guidance, _patient_side, "患者在此", false)
+	_fade_edge(_guidance, show_patient, false)
+
+
+## 把标签贴到左/右边缘。`action_style` 决定文案形态：
+##   步骤指引 → 「◀ 转身 · 扫描处方」（先给动作，方位词只做方向）
+##   患者引导 → 「◀ 患者在此」（M9 的原文，不改）
+func _place_edge(label: Label, side: int, text: String, action_style: bool) -> void:
 	if side < 0:
-		_guidance.anchor_left = 0.0
-		_guidance.anchor_right = 0.0
-		_guidance.offset_left = 30.0
-		_guidance.offset_right = 250.0
-		_guidance.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_guidance.text = "◀ 患者在此"
+		label.anchor_left = 0.0
+		label.anchor_right = 0.0
+		label.offset_left = 30.0
+		label.offset_right = 250.0
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.text = ("◀ 转身 · %s" % text) if action_style else ("◀ %s" % text)
 	else:
-		_guidance.anchor_left = 1.0
-		_guidance.anchor_right = 1.0
-		_guidance.offset_left = -250.0
-		_guidance.offset_right = -30.0
-		_guidance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_guidance.text = "患者在此 ▶"
+		label.anchor_left = 1.0
+		label.anchor_right = 1.0
+		label.offset_left = -250.0
+		label.offset_right = -30.0
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		label.text = ("转身 · %s ▶" % text) if action_style else ("%s ▶" % text)
 
 
-func _fade_guide(on: bool) -> void:
-	if _guide_tween != null and _guide_tween.is_valid():
-		_guide_tween.kill()
-	_guide_tween = create_tween()
-	_guide_tween.tween_property(_guidance, "modulate:a", 1.0 if on else 0.0,
+func _fade_edge(label: Label, on: bool, action_style: bool) -> void:
+	var tw: Tween = _step_tween if action_style else _guide_tween
+	if tw != null and tw.is_valid():
+		tw.kill()
+	tw = create_tween()
+	tw.tween_property(label, "modulate:a", 1.0 if on else 0.0,
 		GUIDE_FADE_IN if on else GUIDE_FADE_OUT)
+	if action_style:
+		_step_tween = tw
+	else:
+		_guide_tween = tw
+
+
+# ------------------------------------------------------- 引导状态查询（验收用）
+
+## 步骤指引的边缘箭头此刻是否该显示（逻辑状态，不是淡入进度）
+func is_step_guide_visible() -> bool:
+	return _step_active and _step_side != 0
+
+
+func step_guide_side() -> int:
+	return _step_side
+
+
+func step_guide_text() -> String:
+	return _step_guide.text
+
+
+func step_guide_action_text() -> String:
+	return _step_text
+
+
+## 患者引导此刻是否该显示（已应用优先级规则）
+func is_patient_guidance_visible() -> bool:
+	return _patient_active and not (_step_active and _step_patient)
+
+
+## 两条引导的纵向位置（视口高度比例）。验收断言「错开且步骤在上」用。
+func guide_anchor_ratio(which: String) -> float:
+	var l: Label = _guidance if which == "patient" else _step_guide
+	return l.anchor_top
 
 
 func get_checklist() -> ChecklistPanel:

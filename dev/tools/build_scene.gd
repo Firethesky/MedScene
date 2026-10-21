@@ -120,6 +120,8 @@ func _initialize() -> void:
 	_build_interaction(main)
 	_build_patient(main)
 	_build_station(main)
+	_build_step_guide(main)
+	_build_signs(main)
 	_build_lighting(main)
 
 	_assign_owner(main, main)
@@ -491,6 +493,17 @@ func _build_equipment(root: Node3D) -> void:
 		Vector3(call_x, DESK_TOP + 0.125, call_z + 0.03), accent, false)
 	btn.rotation_degrees = Vector3(-30, 0, 0)
 
+	# --- 叫号面板屏显（M17）---
+	# 只实例化，不写坐标：面片在运行时贴到 CallPanelFace 的正面（见 call_panel_display.gd）。
+	# 写死坐标的话，改一次面板尺寸就要重算一次，而且必然有算错的那一天。
+	var call_disp: PackedScene = load("res://scenes/call_panel_display.tscn")
+	if call_disp == null:
+		push_error("[build] 无法加载 call_panel_display.tscn")
+	else:
+		var cd: Node3D = call_disp.instantiate() as Node3D
+		cd.name = "CallPanelDisplay"
+		eq.add_child(cd)
+
 	# --- 药品暂存区（中前）---
 	_box(eq, "DrugStagingTray", Vector3(0.40, 0.02, 0.28),
 		Vector3(-0.10, DESK_TOP + 0.01, -0.30), tray_m)
@@ -696,6 +709,36 @@ func _build_station(root: Node3D) -> void:
 	var station: Node3D = packed.instantiate() as Node3D
 	station.name = "Station"
 	root.add_child(station)
+
+
+# ------------------------------------------------------------------ 步骤指引
+
+func _build_step_guide(root: Node3D) -> void:
+	# 步骤指引（M16）：3D 标记自己建，边缘箭头由 HUD 画。
+	#
+	# 必须排在 Station 之后：`_ready` 里要读 Station 的代理与药盒，
+	# 节点顺序反了会拿到 null（Godot 的 _ready 是子节点先、按树序）。
+	var packed: PackedScene = load("res://scenes/step_guide.tscn")
+	if packed == null:
+		push_error("[build] 无法加载 step_guide.tscn")
+		return
+	var guide: Node3D = packed.instantiate() as Node3D
+	guide.name = "StepGuide"
+	root.add_child(guide)
+
+
+# ---------------------------------------------------------------- 静态标识
+
+func _build_signs(root: Node3D) -> void:
+	# 静态医学标识（M18）：2 个贴附物，内容与位置都在 signs.gd 的表里。
+	# 场景化之后调位置/改文案不用回头动 main.tscn。
+	var packed: PackedScene = load("res://scenes/signs.tscn")
+	if packed == null:
+		push_error("[build] 无法加载 signs.tscn")
+		return
+	var signs: Node3D = packed.instantiate() as Node3D
+	signs.name = "Signs"
+	root.add_child(signs)
 
 
 # ---------------------------------------------------------------------- 光照
