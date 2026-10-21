@@ -18,13 +18,13 @@ extends SceneTree
 
 const SCENE_PATH := "res://dev/dev_m10.tscn"
 
+## M22 重排后的 8 步（不引用 Director.Step：--script 下会提前编译 autoload）
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_PLACE := 5
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 
 const PROXY_NAMES: Array[String] = [
@@ -140,10 +140,10 @@ func _check_wiring() -> void:
 			off += 1
 	_expect(off == 0, "药盒初始在柜位", "偏离 %d 个" % off)
 
-	# 扫描仪：一个物件两步动作
+	# 扫描仪：第三轮只有一个动作（扫描出库并打包）—— 扫处方与放入扫描区都已取消
 	var scanner: Node = _station.call("beam_proxy")
 	var acts: Dictionary = scanner.get("actions") if scanner != null else {}
-	_expect(acts.has(STEP_SCAN_RX) and acts.has(STEP_CHECKOUT), "扫描仪代理含两步动作",
+	_expect(acts.has(STEP_PICK) and acts.size() == 1, "扫描仪代理只在取药步有一个动作",
 		str(acts.keys()))
 
 
@@ -178,23 +178,25 @@ func _check_round() -> void:
 	await _wait_step(STEP_ARRIVE, 3000)
 	_expect(_step() == STEP_ARRIVE, "患者滑入完成 → 2 患者就位", _step_name())
 
-	# 3 接单
+	# 3 清单落窗台（自动）→ 取清单
+	await _wait_step(STEP_TAKE_RX, 3000)
+	_expect(_step() == STEP_TAKE_RX, "清单落窗台 → 3 取清单（自动）", _step_name())
 	await _press_node("RxPaperHit")
-	_expect(_step() == STEP_SCAN_RX, "F · 接单 → 3 接单扫描", _step_name())
+	_expect(_step() == STEP_VERIFY_ID, "F · 取清单 → 4 核对姓名", _step_name())
 
-	# 4 扫描处方 → 取药（处方在扫描完成时才广播）
-	await _press_node("ScannerHit")
-	_expect(_step() == STEP_PICK, "F · 扫描处方 → 4 取药", _step_name())
+	# 4 核对姓名 → 取药（放下清单）
+	await _press_node("RxPaperHit")
+	_expect(_step() == STEP_PICK, "F · 放下清单 → 5 取药", _step_name())
 	_expect(int(_cl.call("item_count")) == 3, "清单渲染 3 项", str(_cl.call("item_count")))
 	_expect(bool(_cl.get("visible")), "取药步自动展开清单")
 	_expect(not bool(_router.call("is_ui_locked")),
 		"清单是被动展开（不占 UI 锁，仍能转身）")
 
-	# 4.1 静置：不许自动推进
-	var before: int = int(_cl.call("checked_count"))
+	# 4.1 静置：不许自动推进（第三轮清单不再打勾，判据改看柜中药盒数）
+	var before: int = _in_cabinet()
 	await _wait_seconds(0.5)
-	_expect(_step() == STEP_PICK and int(_cl.call("checked_count")) == before,
-		"静置 0.5 s 不自动推进", "%s / %d" % [_step_name(), int(_cl.call("checked_count"))])
+	_expect(_step() == STEP_PICK and _in_cabinet() == before,
+		"静置 0.5 s 不自动推进", "%s / 柜中 %d" % [_step_name(), _in_cabinet()])
 
 	# 5 取药：故意先取第 2 盒，验证「取哪盒勾哪行」
 	var boxes: Array = _station.call("drug_boxes")
@@ -215,18 +217,18 @@ func _check_round() -> void:
 	_expect(mid.y > on_line.y + 0.02, "飞行走弧线（高于直线）",
 		"高出 %.3f m" % (mid.y - on_line.y))
 
-	_expect(bool(_cl.call("is_checked", 1)), "取第 2 盒 → 第 2 行打勾")
-	_expect(not bool(_cl.call("is_checked", 0)), "第 1 行仍未勾（顺序正确）")
+	_expect(bool((boxes[1] as Node).call("is_taken")), "取第 2 盒 → 该盒标记已取")
+	_expect(not bool((boxes[0] as Node).call("is_taken")), "第 1 盒仍未取（顺序正确）")
 
 	await _press_node_pos((boxes[0] as Node3D).global_position)
-	_expect(int(_cl.call("checked_count")) == 2, "再取第 1 盒 → 2 项", str(_cl.call("checked_count")))
+	_expect(_in_cabinet() == 1, "再取第 1 盒 → 柜中剩 1 盒", str(_in_cabinet()))
 	await _press_node_pos((boxes[2] as Node3D).global_position)
-	_expect(_step() == STEP_PLACE, "勾满 3 项 → 5 放入扫描区", _step_name())
-	_expect(not bool(_cl.get("visible")), "离开取药步后清单收起")
+	_expect(_step() == STEP_PICK, "三盒取完仍停在取药（等扫描出库）", _step_name())
 
-	# 6 放入扫描区
-	await _press_node("ScanAreaHit")
-	_expect(_step() == STEP_CHECKOUT, "F · 放入扫描区 → 6 扫描出库", _step_name())
+	# 6 扫描出库并打包（第三轮：这是取药步的出口，不再是独立一步）
+	await _press_node("ScannerHit")
+	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 8 交付", _step_name())
+	_expect(not bool(_cl.get("visible")), "进入交付后清单收起")
 	await _wait_seconds(0.15)
 	var near := 0
 	var xs: Array[float] = []
@@ -242,9 +244,6 @@ func _check_round() -> void:
 	_expect(xs.size() == 3 and (xs[1] - xs[0]) > 0.06 and (xs[2] - xs[1]) > 0.06,
 		"3 盒横向排开（不是叠在一点）", str(xs))
 
-	# 7 扫描出库
-	await _press_node("ScannerHit")
-	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 7 交付", _step_name())
 	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
 
 	# 8 交付 → 循环
@@ -307,8 +306,9 @@ func _to_pick() -> void:
 	await process_frame
 	await _press_node("CallPanelHit")
 	await _wait_step(STEP_ARRIVE, 3000)
-	await _press_node("RxPaperHit")
-	await _press_node("ScannerHit")
+	await _wait_step(STEP_TAKE_RX, 3000)   # 清单落窗台是自动的
+	await _press_node("RxPaperHit")        # 取清单
+	await _press_node("RxPaperHit")        # 放下清单
 	_expect(_step() == STEP_PICK, "（前置）到达取药步", _step_name())
 
 
@@ -323,6 +323,11 @@ func _press_node(n: String) -> void:
 func _press_node_pos(pos: Vector3) -> void:
 	await physics_frame
 	_aim(pos)
+	# 相机是平滑转过去的：只等一帧射线还在半路，表现为「对准了却按不中」。
+	# 12 帧后角度收敛（指数平滑，damping 12 时约 1 帧走 1/e）。
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
 	_it.call("reset_guard")
 	_press_raw()
 	await physics_frame

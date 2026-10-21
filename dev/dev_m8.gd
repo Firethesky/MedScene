@@ -100,19 +100,22 @@ func _build_proxy() -> void:
 
 
 func _on_proxy_interact(_node: Node) -> void:
+	# 第三轮 8 步的分派（M22）。与 `Director.FLOW` 一一对应：
+	#   IDLE → 叫号；TAKE_RX → 取清单；VERIFY_ID → 放下清单；
+	#   PICK → 取下一盒，取完则扫描出库；DELIVER → 交付。
+	# ARRIVE 没有玩家动作（清单落窗台是自动的），代理在这一步被移出交互层。
 	match Director.current_step:
 		Director.Step.IDLE:
 			Director.request(&"call")
-		Director.Step.ARRIVE:
-			Director.request(&"receive_rx")
 		Director.Step.TAKE_RX:
-			Director.request(&"scan_rx")
+			Director.request(&"receive_rx")
+		Director.Step.VERIFY_ID:
+			Director.request(&"paper_down")
 		Director.Step.PICK:
-			_take_next_drug()
-		Director.Step.PICK:
-			Director.request(&"place_drugs")
-		Director.Step.DELIVER:
-			Director.request(&"checkout")
+			if _untaken_count() > 0:
+				_take_next_drug()
+			else:
+				Director.request(&"checkout")
 		Director.Step.DELIVER:
 			Director.request(&"deliver")
 		_:
@@ -146,8 +149,10 @@ func _sync_proxy() -> void:
 	if _proxy == null:
 		return
 	var step: int = Director.current_step
-	_proxy.collision_layer = (0 if step == Director.Step.CALL
-		else Interactable.LAYER_MASK)
+	# CALL（等患者滑入）与 ARRIVE（等清单落窗台）都没有玩家动作，
+	# 代理在这两步移出交互层 —— 不是 enabled=false，那样 F 会弹「现在不需要」的噪音。
+	var idle := step == Director.Step.CALL or step == Director.Step.ARRIVE
+	_proxy.collision_layer = (0 if idle else Interactable.LAYER_MASK)
 	_proxy.prompt_text = _prompt_for(step)
 	_interactor.call("refresh")
 

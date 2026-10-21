@@ -23,10 +23,9 @@ const RULES_PATH := "res://resources/data/review_rules.tres"
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_PLACE := 5
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 
 const PHASE_RUNNING := 0
@@ -148,10 +147,18 @@ func _check_proxy_wiring() -> void:
 	if rx == null:
 		return
 	var actions: Dictionary = rx.get("actions")
-	_expect(actions.get(STEP_DELIVER) == &"counsel", "DELIVER → counsel",
-		str(actions.get(STEP_DELIVER)))
-	_expect(actions.get(STEP_ARRIVE) == &"receive_rx", "PATIENT_ARRIVE → receive_rx 未破",
-		str(actions.get(STEP_ARRIVE)))
+	# 第三轮：处方单只负责「取清单 / 放下清单」；告知用法挪到窗台喇叭（M26）。
+	_expect(actions.get(STEP_TAKE_RX) == &"receive_rx", "取清单步 → receive_rx",
+		str(actions.get(STEP_TAKE_RX)))
+	_expect(actions.get(STEP_VERIFY_ID) == &"paper_down", "核对姓名步 → paper_down",
+		str(actions.get(STEP_VERIFY_ID)))
+	# 「告知用法」仍然是交付步的原地动作，只是触发物换了 —— 判据落在迁移表上
+	var consts: Dictionary = (_director.get_script() as Script).get_script_constant_map()
+	var flow: Dictionary = consts.get("FLOW", {})
+	var deliver_row: Dictionary = flow.get(STEP_DELIVER, {})
+	_expect((deliver_row.get("in_place", []) as Array).has(&"counsel"),
+		"告知用法仍是交付步的 in_place（触发物由 M26 的喇叭承担）",
+		str(deliver_row.get("in_place", [])))
 	var delivery: Node = _station.get_node_or_null("DeliveryHit")
 	_expect(delivery != null and (delivery.get("actions") as Dictionary).get(STEP_DELIVER) == &"deliver",
 		"交付区仍负责 deliver")
@@ -339,14 +346,17 @@ func _to_deliver(counsel: bool) -> void:
 	await process_frame
 	_director.call("request", &"patient_arrived")
 	await process_frame
-	_director.call("request", &"receive_rx")
-	_director.call("request", &"scan_rx")
+	_director.call("request", &"rx_placed")     # 清单落窗台（正式流程里是自动的）
 	await process_frame
-	for i in 3:
-		_bus.emit_signal("checklist_toggled", i, true)
+	_director.call("request", &"receive_rx")    # 取清单
+	_director.call("request", &"paper_down")    # 放下清单
 	await process_frame
-	_director.call("request", &"place_drugs")
-	_director.call("request", &"checkout")
+	# 取药：第三轮清单不打勾，直接调真实药盒的业务动作
+	for b in _station.call("drug_boxes"):
+		if is_instance_valid(b):
+			(b as Node).call("execute")
+	await process_frame
+	_director.call("request", &"checkout")      # 扫描出库并打包
 	await process_frame
 	if counsel:
 		_director.call("request", &"counsel")

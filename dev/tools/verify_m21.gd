@@ -20,10 +20,9 @@ const EXE_PATH := "res://build/windows/MedScene.exe"
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_PLACE := 5
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 const PHASE_REVIEW := 1
 
@@ -172,8 +171,10 @@ func _check_step_guides() -> void:
 	print("[③] 每步都有指引")
 	var no_target: Array[String] = []
 	var no_text: Array[String] = []
-	for step in [STEP_CALL, STEP_ARRIVE, STEP_SCAN_RX, STEP_PICK,
-			STEP_PLACE, STEP_CHECKOUT, STEP_DELIVER]:
+	# 第三轮：第 7 步（告知用法）是并发格，按设计**没有独立标记**，
+	# 它作为第 8 步的次标记出现 —— 所以这里验的是主路径的 6 步。
+	for step in [STEP_CALL, STEP_ARRIVE, STEP_TAKE_RX, STEP_VERIFY_ID, STEP_PICK,
+			STEP_DELIVER]:
 		_director.call("jump_to", step, "verify_m21")
 		await process_frame
 		await process_frame
@@ -182,8 +183,8 @@ func _check_step_guides() -> void:
 			no_target.append("%d(%s)" % [step, _director.call("step_name", step)])
 		if String(st.get("text", "")).is_empty():
 			no_text.append("%d(%s)" % [step, _director.call("step_name", step)])
-	_expect(no_target.is_empty(), "7 个流程步都有指引目标", ", ".join(no_target))
-	_expect(no_text.is_empty(), "7 个流程步都有动作文案", ", ".join(no_text))
+	_expect(no_target.is_empty(), "主路径 6 个流程步都有指引目标", ", ".join(no_target))
+	_expect(no_text.is_empty(), "主路径 6 个流程步都有动作文案", ", ".join(no_text))
 
 	# 待机步的指引指向叫号面板（提示「按 F 叫号」）—— 这是设计，不是遗漏。
 	# 我最初写的断言是「待机步无目标」，错了：屏幕上没有「现在该做什么」时，
@@ -389,22 +390,25 @@ func _one_round(with_counsel: bool) -> Dictionary:
 	await _wait(SLIDE_IN + 0.5)
 	var at_arrive: bool = int(_director.get("current_step")) == STEP_ARRIVE
 
-	# 2 接单 → 扫描处方
+	# 2 清单落窗台（自动）→ 取清单 → 放下清单
+	await _wait(0.3)
 	_director.call("request", &"receive_rx")
-	_director.call("request", &"scan_rx")
+	await process_frame
+	_director.call("request", &"paper_down")
 	await process_frame
 
-	# 3 取药：直接发业务结果（M10 已验真实 F 链路）
-	var n: int = int((_director.get("prescription") as Variant).call("drug_count"))
-	for i in n:
-		_bus.emit_signal("checklist_toggled", i, true)
-		await process_frame
+	# 3 取药：直接调真实药盒的 execute()（M10 已验真实 F 链路）。
+	# 第三轮清单不打勾，所以不能再靠 checklist_toggled 推进。
+	var boxes: Array = _station.call("drug_boxes")
+	for b in boxes:
+		if is_instance_valid(b):
+			(b as Node).call("execute")
+			await process_frame
 	await _wait(0.1)
 
-	# 4 放入扫描区 → 等落位音 → 扫描出库
-	_director.call("request", &"place_drugs")
-	await _wait(PLACE_TIME + 0.25)
+	# 4 扫描出库并打包（本步出口）→ 等落位音
 	_director.call("request", &"checkout")
+	await _wait(PLACE_TIME + 0.25)
 	await process_frame
 
 	# 5 交付步：可选告知

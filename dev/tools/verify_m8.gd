@@ -23,10 +23,9 @@ const SCENE_PATH := "res://dev/dev_m8.tscn"
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_SCAN_RX := 3
-const STEP_PICK := 4
-const STEP_PLACE := 5
-const STEP_CHECKOUT := 6
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 const STEP_DELIVER := 7
 
 var _fail := 0
@@ -117,37 +116,52 @@ func _run() -> void:
 # ------------------------------------------------------------------ 迁移表
 
 func _check_flow_table() -> void:
-	print("[迁移表] T8.1 8 步单线，无分支无跳过")
+	print("[迁移表] T8.1 8 步闭合，每步都有出口")
 	var consts: Dictionary = (_director.get_script() as Script).get_script_constant_map()
 	var flow: Dictionary = consts.get("FLOW", {})
 	_expect(flow.size() == 8, "FLOW 有 8 条", "实际 %d" % flow.size())
 
-	# 从 IDLE 沿 next 走 8 步，必须回到 IDLE 且把 8 个步骤都走一遍
-	var seen: Array[int] = []
+	# 沿「每行第一个出口」走一遍主路径：必须 8 步不重复并回到 IDLE。
+	# 第 5 步有两个出口（放下 → 取药；拦截 → 待机），主路径取放下那条。
+	var seen: Array[int] = [STEP_IDLE]
 	var cur := STEP_IDLE
-	for i in 8:
-		seen.append(cur)
+	for i in 9:
 		var row: Dictionary = flow.get(cur, {})
-		if row.is_empty():
+		var accept: Dictionary = row.get("accept", {})
+		if accept.is_empty():
 			break
-		cur = int(row.get("next", -1))
-	_expect(cur == STEP_IDLE, "走 8 步后回到 IDLE", "停在 %d" % cur)
+		cur = int(accept.values()[0])
+		if cur == STEP_IDLE:
+			break
+		seen.append(cur)
+	_expect(cur == STEP_IDLE, "主路径走 8 步后回到 IDLE", "停在 %d" % cur)
 	var uniq: Dictionary = {}
-	for s in seen:
-		uniq[s] = true
-	_expect(uniq.size() == 8, "8 步不重复", str(seen))
+	for st in seen:
+		uniq[st] = true
+	# 主路径是 7 步：第 7 步（告知用法）是并发格，不在单线上。
+	var conc: Dictionary = consts.get("CONCURRENT", {})
+	var conc_steps: Array = []
+	for k: int in conc.keys():
+		for v: int in conc[k]:
+			conc_steps.append(v)
+	_expect(uniq.size() == 7 and conc_steps.has(6),
+		"主路径 7 步 + 告知用法为并发格（共 8 步）", "%d 步 / 并发 %s" % [uniq.size(), str(conc_steps)])
 
 	var bad_accept: Array[String] = []
 	var labels: Dictionary = consts.get("ACTION_LABELS", {})
-	for s: int in flow.keys():
-		var row: Dictionary = flow[s]
-		var accept: Array = row.get("accept", [])
-		if accept.is_empty():
-			bad_accept.append("%d 无接受动作" % s)
-		for a in accept:
+	for st: int in flow.keys():
+		var row: Dictionary = flow[st]
+		var accept: Dictionary = row.get("accept", {})
+		# NOTIFY 是并发格，没有独立出口 —— 唯一允许空 accept 的一步
+		if accept.is_empty() and st != 6:
+			bad_accept.append("%d 无接受动作" % st)
+		for a in accept.keys():
 			if not labels.has(a):
-				bad_accept.append("%d 的动作 %s 无中文名" % [s, String(a)])
-	_expect(bad_accept.is_empty(), "每步都有接受动作且都有中文名",
+				bad_accept.append("%d 的动作 %s 无中文名" % [st, String(a)])
+		for a in row.get("in_place", []):
+			if not labels.has(a):
+				bad_accept.append("%d 的原地动作 %s 无中文名" % [st, String(a)])
+	_expect(bad_accept.is_empty(), "每步都有出口且动作都有中文名",
 		", ".join(bad_accept))
 
 
@@ -178,44 +192,40 @@ func _check_gate() -> void:
 func _check_round_trip(tag: String) -> void:
 	print("[流程] %s：按 F 推进 8 步并回到待机" % tag)
 
-	# 1 待机 → 叫号
-	# 这一条必须在「按下那一帧」断言：滑入时长被压到 0.01 s，
+	# 1 待机 → 叫号。这一条必须在「按下那一帧」断言：滑入时长被压到 0.01 s，
 	# 只要 await 过一帧，患者就已经到位、步骤已经是 2 了。
 	await physics_frame
 	_press_f_now()
 	_expect(_step() == STEP_CALL, "F · 叫号 → 1 叫号", _step_name())
 
-	# 2 叫号 → 患者就位（M9 的 PatientStage 滑入完成后发 patient_arrived）
+	# 2 叫号 → 患者就位（M9 的滑入完成发 patient_arrived）
 	await _wait_step(STEP_ARRIVE, 3000)
 	_expect(_step() == STEP_ARRIVE, "患者滑入完成 → 2 患者就位", _step_name())
 	_expect(_has_patient(), "患者已出现")
 
-	# 3 患者就位 → 接单扫描
-	await _press_f()
-	_expect(_step() == STEP_SCAN_RX, "F · 接单 → 3 接单扫描", _step_name())
-
-	# 4 接单扫描 → 取药（处方在这一刻才广播）
-	await _press_f()
-	_expect(_step() == STEP_PICK, "F · 扫描处方 → 4 取药", _step_name())
+	# 3 患者就位 → 取清单：清单落窗台是**自动**的（rx_placed），不需要按 F
+	await _wait_step(STEP_TAKE_RX, 3000)
+	_expect(_step() == STEP_TAKE_RX, "清单落窗台 → 3 取清单（自动）", _step_name())
 	_expect(int(_cl.call("item_count")) == 3, "清单渲染出 3 项", str(_cl.call("item_count")))
-	_expect(int(_cl.call("checked_count")) == 0, "初始 0 项已勾选")
 
-	# 5 取药：勾满 3 项后由 Director 自动推进
+	# 4 取清单 → 核对姓名
+	await _press_f()
+	_expect(_step() == STEP_VERIFY_ID, "F · 取清单 → 4 核对姓名", _step_name())
+
+	# 5 核对姓名 → 取药（放下清单）
+	await _press_f()
+	_expect(_step() == STEP_PICK, "F · 放下清单 → 5 取药", _step_name())
+
+	# 6 取药：三盒逐个取，**取满不会自动推进** —— 本步的出口是扫描出库
 	for i in 3:
 		await _press_f()
-		var expect_checked := i + 1
-		_expect(int(_cl.call("checked_count")) == expect_checked,
-			"第 %d 次取药 → 已勾选 %d" % [i + 1, expect_checked],
-			str(_cl.call("checked_count")))
-	_expect(_step() == STEP_PLACE, "清单勾满 → 5 放入扫描区（无需再按 F）", _step_name())
+		_expect(_boxes_in_slots() == 2 - i, "第 %d 次取药 → 柜中剩 %d 盒" % [i + 1, 2 - i],
+			str(_boxes_in_slots()))
+	_expect(_step() == STEP_PICK, "三盒取完仍停在取药（等扫描出库）", _step_name())
 
-	# 6 放入扫描区 → 扫描出库
+	# 7 扫描出库 → 交付（本步的出口）
 	await _press_f()
-	_expect(_step() == STEP_CHECKOUT, "F · 放入扫描区 → 6 扫描出库", _step_name())
-
-	# 7 扫描出库 → 交付
-	await _press_f()
-	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 7 交付", _step_name())
+	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 8 交付", _step_name())
 	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
 
 	# 8 交付 → 延迟 → 回到第 1 步
@@ -232,8 +242,7 @@ func _check_round_trip(tag: String) -> void:
 	_expect(_boxes_in_slots() == 3, "药盒全部回柜", "%d / 3" % _boxes_in_slots())
 	_expect(_screen_status().contains("等待患者"), "屏幕复位", _screen_status())
 
-	# M14：回到待机 REVIEW_DELAY 后会打开复盘页。下一轮开始前必须先关掉它，
-	# 否则 Phase 闸会把 F 拦在门外（第二轮第一下 F 变成「关复盘」，步骤不动）。
+	# M14：回到待机 REVIEW_DELAY 后会打开复盘页。下一轮开始前必须先关掉它。
 	await _skip_review()
 
 
@@ -317,13 +326,22 @@ func _advance_to(target: int) -> void:
 	while _step() != target:
 		match _step():
 			STEP_IDLE:
-				await _press_f()
+				await _aim_press(_node_pos("CallPanelHit"))
 			STEP_CALL:
-				await _wait_step(STEP_ARRIVE, 300)
-			STEP_ARRIVE, STEP_SCAN_RX, STEP_PLACE, STEP_CHECKOUT, STEP_DELIVER:
-				await _press_f()
+				await _wait_step(STEP_ARRIVE, 3000)
+			STEP_ARRIVE:
+				await _wait_step(STEP_TAKE_RX, 3000)
+			STEP_TAKE_RX, STEP_VERIFY_ID:
+				await _aim_press(_node_pos("RxPaperHit"))
 			STEP_PICK:
-				await _press_f()   # 取一盒；勾满会自动跳到 PLACE
+				# 取药步的出口是扫描出库；取满三盒后按扫描台
+				var b: Node3D = _pending_box()
+				if b != null:
+					await _aim_press(b.global_position)
+				else:
+					await _aim_press(_node_pos("ScannerHit"))
+			STEP_DELIVER:
+				await _aim_press(_node_pos("DeliveryHit"))
 			_:
 				return
 		# 防止某一步卡住导致死循环
@@ -374,6 +392,40 @@ func _boxes_in_slots() -> int:
 		if is_instance_valid(b) and not bool(b.call("is_taken")):
 			n += 1
 	return n
+
+
+## 某个交互代理的世界位置（按节点名找，找不到返回原点）
+func _node_pos(n: String) -> Vector3:
+	var p: Node3D = _station.get_node_or_null(n) as Node3D
+	return p.global_position if p != null else Vector3.ZERO
+
+
+## 柜中第一盒还没被取的药（取药步的「下一盒」）
+func _pending_box() -> Node3D:
+	for b in _station.call("drug_boxes"):
+		if is_instance_valid(b) and not bool(b.call("is_taken")):
+			return b as Node3D
+	return null
+
+
+## 把视线对准世界坐标（yaw / pitch 都从「相机 → 目标」算，不写死角度）
+func _aim(pos: Vector3) -> void:
+	var rig: Node = _scene.get_node_or_null("Main/CameraRig")
+	var cam: Camera3D = rig.call("get_camera")
+	var d: Vector3 = pos - cam.global_position
+	rig.call("set_view_deg", rad_to_deg(atan2(-d.x, -d.z)),
+		rad_to_deg(atan2(d.y, Vector2(d.x, d.z).length())))
+
+
+## 对准 + 刷新目标 + 按 F（F 现在执行的是「中心射线对准的那个物件」）
+func _aim_press(pos: Vector3) -> void:
+	_aim(pos)
+	# 相机是**平滑**转过去的（camera_rig 的指数平滑），只等一帧射线还在半路，
+	# 表现为「对准了但按 F 没反应」。等 12 帧让角度收敛。
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
+	await _press_f()
 
 
 func _press_f() -> void:

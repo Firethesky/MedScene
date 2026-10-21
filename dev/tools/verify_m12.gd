@@ -296,7 +296,8 @@ func _check_rehearsal() -> void:
 		times.append(_elapsed - t0)
 		snaps.append(_snapshot())
 		_expect(bad == 0, "第 %d 轮 8 步全部按预期到达" % (r + 1), "异常 %d 处" % bad)
-		_expect(_seen_steps.size() == 8, "第 %d 轮经历全部 8 个步骤" % (r + 1),
+		# 主路径 7 步；第 7 步（告知用法）是并发格，永远不会成为 current。
+		_expect(_seen_steps.size() == 7, "第 %d 轮经历主路径 7 步（第 8 步为并发格）" % (r + 1),
 			str(_seen_steps.size()))
 
 	# 快照比对：这是「复位彻底」唯一可机器验证的形式
@@ -340,25 +341,30 @@ func _one_round() -> int:
 	await _act("CallPanelHit")
 	if not await _wait_step(2, 900):
 		bad += 1
-	await _act("RxPaperHit")
-	if _step() != 3:
+	# 清单落窗台是自动的（rx_placed）：3 步不需要按键
+	if not await _wait_step(3, 900):
 		bad += 1
-	await _act("ScannerHit")
+	await _act("RxPaperHit")            # 取清单 → 4
 	if _step() != 4:
+		bad += 1
+	await _act("RxPaperHit")            # 放下清单 → 5
+	if _step() != 5:
 		bad += 1
 
 	for b in _station.call("drug_boxes"):
 		if is_instance_valid(b):
 			await _aim_press((b as Node3D).global_position)
-	if int(_cl.call("checked_count")) != 3:
+	# 第三轮清单不再打勾：判据是「三盒都离柜」而不是勾选数
+	var taken := 0
+	for b in _station.call("drug_boxes"):
+		if is_instance_valid(b) and bool((b as Node).call("is_taken")):
+			taken += 1
+	if taken != 3:
 		bad += 1
-	if not await _wait_step(5, 300):
+	if _step() != 5:
 		bad += 1
 
-	await _act("ScanAreaHit")
-	if _step() != 6:
-		bad += 1
-	await _act("ScannerHit")
+	await _act("ScannerHit")            # 扫描出库 → 8
 	if _step() != 7:
 		bad += 1
 	await _act("DeliveryHit")

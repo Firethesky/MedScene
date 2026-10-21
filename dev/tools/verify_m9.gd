@@ -22,7 +22,9 @@ const ACTOR_PATH := "res://scenes/patient_actor.tscn"
 const STEP_IDLE := 0
 const STEP_CALL := 1
 const STEP_ARRIVE := 2
-const STEP_PICK := 4
+const STEP_TAKE_RX := 3
+const STEP_VERIFY_ID := 4
+const STEP_PICK := 5
 
 ## 位置比较容差（米）
 const EPS := 0.001
@@ -334,14 +336,19 @@ func _drive_round(idx: int) -> void:
 	_expect(int(_stage.call("actor_count")) == 1, "第 %d 轮：患者就位且有且仅有一个" % idx,
 		str(_stage.call("actor_count")))
 
-	_director.call("request", &"receive_rx")
-	_director.call("request", &"scan_rx")
+	# 第三轮 8 步：清单落窗台（自动）→ 取清单 → 放下 → 取药 → 扫描出库 → 交付
+	_director.call("request", &"rx_placed")
 	await process_frame
-	for i in 3:
-		_bus.emit_signal("checklist_toggled", i, true)
-		await process_frame
-	_director.call("request", &"place_drugs")
+	_director.call("request", &"receive_rx")
+	_director.call("request", &"paper_down")
+	await process_frame
+	var station: Node = _scene.get_node_or_null("Main/Station")
+	for b in station.call("drug_boxes"):
+		if is_instance_valid(b):
+			(b as Node).call("execute")
+	await process_frame
 	_director.call("request", &"checkout")
+	await process_frame
 	_director.call("request", &"deliver")
 	await _wait_step(STEP_IDLE, 4000)
 	_expect(int(_stage.call("actor_count")) == 0, "第 %d 轮结束：患者已移除" % idx,

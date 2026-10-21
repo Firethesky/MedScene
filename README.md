@@ -516,7 +516,12 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M20 | 音效：4 个步骤级提示音 + `AudioCue` + F4 静音 | 69 | `docs/AUDIO.md` |
 | M21 | 集成验收：需求 §11 十条 + 三轮彩排 + 讲稿 v2 | 59 | `docs/ACCEPTANCE.md` |
 
-> 回归命令（M1–M21 共 21 个脚本，1057 项断言全部通过）：
+> 回归命令（**M1–M29 共 23 个脚本、1041 项断言**；用并行运行器约 67 s，串行约 3.5 min）：
+> ```bash
+> python dev/tools/verify_all.py          # 全部，8 并发，逐条出进度，单脚本 120 s 超时
+> python dev/tools/verify_all.py 8 10 22  # 只跑指定模块
+> ```
+> 旧的串行写法（保留作参照）：
 > ```bash
 > GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 > for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
@@ -681,7 +686,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 模块 | 内容 | 断言 | 状态 | 文档 |
 |---|---|---|---|---|
 | M29 | 3D 文字清晰度：字号/折行/距离场/度量工具 | 35 | ✅ 完成 | `docs/TEXT.md` |
-| M22 | 流程内核 v3（`accept` 改映射、并发格、守卫） | — | 未开工 | — |
+| M22 | 流程内核 v3（`accept` 改映射、并发格、守卫） | 58 | ✅ 完成 | `docs/FLOW.md` §12 |
 | M23 | 轮次身份与错误判定 | — | 未开工 | — |
 | M24 | 纸质清单 | — | 未开工 | — |
 | M25 | 六格药柜与形似药可取 | — | 未开工 | — |

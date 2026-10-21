@@ -23,7 +23,8 @@ const ACTOR_PATH := "res://scenes/patient_actor.tscn"
 const CAMERA_ATTR := "res://resources/camera/camera_attributes.tres"
 
 const STEP_ARRIVE := 2
-const STEP_PICK := 4
+const STEP_TAKE_RX := 3
+const STEP_PICK := 5
 
 ## 景深参数的可接受区间。区间不是「审美」，是**约束**：
 ##   far 太小 → 交付区/扫描区（1.1–1.5 m）被糊掉，「对准 + F」看不清目标；
@@ -388,11 +389,13 @@ func _check_feedback() -> void:
 		if is_instance_valid(boxes[i]):
 			await _press_node_pos((boxes[i] as Node3D).global_position)
 	await process_frame
-	_expect(_step() == 5, "清单勾满 → 5 放入扫描区", _step_name())
+	_expect(_step() == 5, "三盒取完仍停在取药（等扫描出库）", _step_name())
 
 	# --- 落位：环必须出现在扫描区附近，而不是别处 ---
-	await _press_node("ScanAreaHit")
-	_expect(_step() == 6, "F · 放入扫描区 → 6 扫描出库", _step_name())
+	# 第三轮「放入扫描区」不再是独立一步：按扫描台 = 扫描出库并打包，
+	# 归位动画与落位环都由 `checkout_started` 触发。
+	await _press_node("ScannerHit")
+	_expect(_step() == 7, "F · 扫描出库 → 8 交付", _step_name())
 	var scan_area := _anchor("ScanArea")
 	var placed_ring := false
 	for i in 240:
@@ -403,7 +406,6 @@ func _check_feedback() -> void:
 	_expect(placed_ring, "药品落位时在扫描区打扩散环")
 
 	# --- 交付：环必须出现在窗口交付区附近（扫描仪那圈不算）---
-	await _press_node("ScannerHit")
 	await _press_node("DeliveryHit")
 	var delivery := _anchor("DeliveryArea")
 	var deliver_ring := false
@@ -438,8 +440,9 @@ func _to_pick() -> void:
 	_director.set("loop_delay", 0.10)
 	await _press_node("CallPanelHit")
 	await _wait_step(STEP_ARRIVE, 3000)
-	await _press_node("RxPaperHit")
-	await _press_node("ScannerHit")
+	await _wait_step(STEP_TAKE_RX, 3000)   # 清单落窗台是自动的
+	await _press_node("RxPaperHit")        # 取清单
+	await _press_node("RxPaperHit")        # 放下清单
 	_expect(_step() == STEP_PICK, "（前置）到达取药步", _step_name())
 
 
@@ -471,6 +474,10 @@ func _press_node(n: String) -> void:
 func _press_node_pos(pos: Vector3) -> void:
 	await physics_frame
 	_aim(pos)
+	# 相机是平滑转过去的，只等一帧射线还在半路 → 「对准了却按不中」
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
 	_it.call("reset_guard")
 	_press_raw()
 	await physics_frame
