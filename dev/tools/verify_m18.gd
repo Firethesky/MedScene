@@ -85,7 +85,8 @@ func _check_decoys() -> void:
 	var boxes: Array = _station.call("drug_boxes")
 	var decoys: Array = _station.call("decoys")
 	_expect(boxes.size() == 3, "本轮 3 盒药", str(boxes.size()))
-	_expect(decoys.size() == 3, "3 盒形似药（每味药一个）", str(decoys.size()))
+	# M29 内容扩充：每味药两盒形似药（一左一右），共 6 盒
+	_expect(decoys.size() == 6, "6 盒形似药（每味药两盒）", str(decoys.size()))
 
 	var not_interactable := 0
 	var has_collision := 0
@@ -98,34 +99,56 @@ func _check_decoys() -> void:
 		"%d 个是" % not_interactable)
 	_expect(has_collision == 0, "形似药没有任何碰撞体", "%d 个有" % has_collision)
 
-	# 逐个：并排、同高、同深度
+	# 逐个格位：三盒以 0.19 m 等距排开、同高同深；两盒形似药的标签各自对得上数据
 	var bad_pos := 0
 	var bad_label := 0
 	var same_spec := 0
+	var pair_short := 0
+	var real_rank: Array[int] = []
 	for i in boxes.size():
 		var b: Node3D = boxes[i]
-		var d: Node = _station.call("decoy_for", i)
-		if d == null:
-			bad_pos += 1
+		var pair: Array = _station.call("decoys_for", i)
+		if pair.size() != 2:
+			pair_short += 1
 			continue
-		var dp: Vector3 = (d as Node3D).global_position
-		var dx: float = dp.x - b.global_position.x
-		if absf(dx - 0.19) > 0.005 or absf(dp.y - b.global_position.y) > 0.005 \
-				or absf(dp.z - b.global_position.z) > 0.005:
-			bad_pos += 1
 		var drug: Resource = b.get("drug")
-		# M29 起药名按剂型折行（「阿莫西林 / 胶囊」），断言必须先去换行再比 ——
-		# 否则实现正确时这条也会红（看起来像「标签缺药名」）。
-		var txt: String = String(d.call("label_text")).replace("\n", "")
-		if not txt.contains(String(drug.get("decoy_name"))) \
-				or not txt.contains(String(drug.get("decoy_spec"))):
-			bad_label += 1
-		# 形似点必须成立：规格不同，否则「药名与规格核对」的灰色条目没有依据
-		if String(drug.get("decoy_spec")) == String(drug.get("spec")):
-			same_spec += 1
-	_expect(bad_pos == 0, "形似药在目标药右侧 0.19 m、同高同深", "错位 %d 个" % bad_pos)
-	_expect(bad_label == 0, "标签同时含药名与规格", "缺项 %d 个" % bad_label)
-	_expect(same_spec == 0, "每味药的形似药规格都不同（形似点成立）", "%d 个相同" % same_spec)
+		var expect_items: Array = drug.call("decoy_items")
+
+		# 三盒的 x 排序：真药落在第几个位置（0 左 / 1 中 / 2 右）
+		var xs: Array[float] = [b.global_position.x]
+		for d: Node3D in pair:
+			xs.append(d.global_position.x)
+		xs.sort()
+		var gaps_ok := true
+		for g in range(1, xs.size()):
+			if absf((xs[g] - xs[g - 1]) - 0.19) > 0.005:
+				gaps_ok = false
+		if not gaps_ok:
+			bad_pos += 1
+		real_rank.append(xs.find(b.global_position.x))
+
+		for k in 2:
+			var d: Node3D = pair[k]
+			if absf(d.global_position.y - b.global_position.y) > 0.005 \
+					or absf(d.global_position.z - b.global_position.z) > 0.005:
+				bad_pos += 1
+			# M29 起药名按剂型折行（「阿莫西林 / 胶囊」），断言必须先去换行再比 ——
+			# 否则实现正确时这条也会红（看起来像「标签缺药名」）。
+			var txt: String = String(d.call("label_text")).replace("\n", "")
+			var item: Dictionary = expect_items[k] if k < expect_items.size() else {}
+			if not txt.contains(String(item.get("name", ""))) \
+					or not txt.contains(String(item.get("spec", ""))):
+				bad_label += 1
+			# 形似点必须成立：规格不同，否则「药名与规格核对」的灰色条目没有依据
+			if String(item.get("spec", "")) == String(drug.get("spec")):
+				same_spec += 1
+	_expect(pair_short == 0, "每味药都摆了两盒形似药", "%d 味不足" % pair_short)
+	_expect(bad_pos == 0, "同格位三盒以 0.19 m 等距排开、同高同深", "错位 %d 处" % bad_pos)
+	_expect(bad_label == 0, "两盒形似药的标签各自含药名与规格", "缺项 %d 盒" % bad_label)
+	_expect(same_spec == 0, "两盒形似药的规格都与真药不同（形似点成立）", "%d 盒相同" % same_spec)
+	# 真药不能永远居中：否则观众两轮就学会「拿中间那盒」，绕过「看清药名」
+	real_rank.sort()
+	_expect(real_rank == [0, 1, 2], "真药位置按药错开（左 / 中 / 右各一次）", str(real_rank))
 
 	# 数据层：三味药都配了形似药
 	var rx: Resource = _director.get("prescription")

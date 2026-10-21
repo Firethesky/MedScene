@@ -16,18 +16,22 @@ extends Node3D
 
 var drug: Drug
 var index := 0
+## 第几个形似药（0 = 右侧那盒，1 = 左侧那盒）。M29 起每味药两盒。
+var variant := 0
 
 var _label: Label3D
 
 
 ## 在 add_child 之前调用（与 DrugBox.setup 同形）
-func setup(d: Drug, i: int) -> void:
+func setup(d: Drug, i: int, v: int = 0) -> void:
 	drug = d
 	index = i
+	variant = v
 
 
 func _ready() -> void:
-	var item: Dictionary = drug.decoy_item() if drug != null else {}
+	var items: Array[Dictionary] = drug.decoy_items() if drug != null else []
+	var item: Dictionary = items[variant] if variant < items.size() else {}
 	# 样式与药盒完全一致（同一个 `DrugBoxVisual.STYLE`）：两盒必须看起来是同一批货，
 	# 差别只在文字上 —— 那才是「拿错」这件事真实的样子。
 	_label = DrugBoxVisual.build(self, String(item.get("name", "")),

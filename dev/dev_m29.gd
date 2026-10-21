@@ -126,10 +126,20 @@ func _rebuild_probes(style: Dictionary) -> void:
 		var slot: int = int(drug.get("cabinet_slot"))
 		var base: Vector3 = _anchor("CabinetSlot_%d" % clampi(slot, 1, 3))
 		var size: Vector3 = style.get("size", DrugBoxVisual.SIZE)
-		var pos := base + Vector3(0.0, size.y * 0.5, 0.0)
+		# 与 Station 的摆法一致：三盒以 0.19 m 等距，真药位置按药错开（左/中/右）
+		var slots: Array[float] = [-0.19, 0.0, 0.19]
+		var real_slot: int = i % slots.size()
+		var pos := base + Vector3(slots[real_slot], size.y * 0.5, 0.0)
 		_add_probe(String(drug.get("name")), String(drug.get("spec")), i, pos, style)
-		_add_probe(String(drug.get("decoy_name")), String(drug.get("decoy_spec")), i,
-			pos + Vector3(0.19, 0.0, 0.0), style)
+		var items: Array = drug.call("decoy_items")
+		var free: Array[float] = []
+		for si in slots.size():
+			if si != real_slot:
+				free.append(slots[si])
+		for k in items.size():
+			var item: Dictionary = items[k]
+			_add_probe(String(item.get("name", "")), String(item.get("spec", "")), i,
+				base + Vector3(free[k], size.y * 0.5, 0.0), style)
 
 
 func _add_probe(name_text: String, spec_text: String, index: int, pos: Vector3,
@@ -338,13 +348,13 @@ func _make_debug_hud() -> Label:
 	var panel := ColorRect.new()
 	panel.color = Color(0.0, 0.0, 0.0, 0.55)
 	panel.position = Vector2(20, 92)
-	panel.size = Vector2(620, 300)
+	panel.size = Vector2(660, 430)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(panel)
 
 	var lbl := Label.new()
 	lbl.position = Vector2(34, 104)
-	lbl.size = Vector2(600, 280)
+	lbl.size = Vector2(640, 410)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", 18)
 	layer.add_child(lbl)

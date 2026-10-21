@@ -136,8 +136,7 @@ func _check_wiring() -> void:
 	for i in boxes.size():
 		var b: Node3D = boxes[i]
 		var slot: int = int((b.get("drug") as Resource).get("cabinet_slot"))
-		var anchor: Vector3 = _anchor("CabinetSlot_%d" % slot)
-		if b.global_position.distance_to(anchor) > 0.08:
+		if not _at_slot(b, slot):
 			off += 1
 	_expect(off == 0, "药盒初始在柜位", "偏离 %d 个" % off)
 
@@ -356,6 +355,14 @@ func _step_name() -> String:
 	return String(_director.call("step_name"))
 
 
+## 药盒是否在它的格位簇内（M29：一格三盒，真药可能偏离格位中心 ±0.19 m）。
+## 不能用「距锚点 < 0.08 m」判：靠边两味的真药本身就偏 0.19 m，
+## 那条判据会把正确摆放判成「不在柜位」。
+func _at_slot(b: Node3D, slot: int) -> bool:
+	var d: Vector3 = b.global_position - _anchor("CabinetSlot_%d" % slot)
+	return absf(d.x) <= 0.21 and absf(d.z) <= 0.06 and d.y >= -0.01 and d.y <= 0.16
+
+
 func _anchor(n: String) -> Vector3:
 	var m: Node3D = _scene.get_node_or_null("Main/Anchors/" + n) as Node3D
 	return m.global_position if m != null else Vector3.ZERO
@@ -367,7 +374,7 @@ func _in_cabinet() -> int:
 		if not is_instance_valid(b):
 			continue
 		var slot: int = int((b.get("drug") as Resource).get("cabinet_slot"))
-		if (b as Node3D).global_position.distance_to(_anchor("CabinetSlot_%d" % slot)) < 0.08:
+		if _at_slot(b as Node3D, slot):
 			n += 1
 	return n
 

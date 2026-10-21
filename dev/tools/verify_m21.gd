@@ -270,20 +270,20 @@ func _check_identity_and_decoy() -> void:
 	var boxes: Array = _station.call("drug_boxes")
 	var decoys: Array = _station.call("decoys")
 	_expect(boxes.size() == 3, "药柜 3 个目标药盒", str(boxes.size()))
-	_expect(decoys.size() == 3, "3 个形似药", str(decoys.size()))
+	_expect(decoys.size() == 6, "6 个形似药（每味药两盒）", str(decoys.size()))
 
-	# 同屏：每一对（目标药 / 形似药）的水平距离要在一眼能同时看到的范围内。
-	# 1.5 m 是演示站位到药柜的距离，横向 0.15 m 的并排在这一距离上约 5.7° 视角
+	# 同屏：真药与它那两盒形似药的水平距离要在一眼能同时看到的范围内。
+	# 三盒等距 0.19 m，最远的一盒距真药 0.38 m —— 在 1.3 m 处约 17°，
+	# 仍在中心视野里（判据取 0.40，留 2 cm 余量）。
+	# 注意不能按 `decoys[i]` 配对：形似药是「每味两盒」顺序排的，下标早就对不上了。
 	var far: Array[String] = []
-	for i in mini(boxes.size(), decoys.size()):
+	for i in boxes.size():
 		var b: Node3D = boxes[i] as Node3D
-		var d: Node3D = decoys[i] as Node3D
-		if b == null or d == null:
-			continue
-		var dist := b.global_position.distance_to(d.global_position)
-		if dist > 0.30:
-			far.append("%d:%.2fm" % [i, dist])
-	_expect(far.is_empty(), "每对目标药/形似药间距 ≤ 0.30 m（同屏可见）", ", ".join(far))
+		for d: Node in _station.call("decoys_for", i):
+			var dist := b.global_position.distance_to((d as Node3D).global_position)
+			if dist > 0.40:
+				far.append("%d:%.2fm" % [i, dist])
+	_expect(far.is_empty(), "真药与两盒形似药间距 ≤ 0.40 m（同屏可见）", ", ".join(far))
 
 	# 身份：叫号步要把「发给谁」显示出来（M17）。
 	# 必须等患者滑入完成 —— 面板在 `patient_arrived` 那一刻才切到患者态，
@@ -339,7 +339,7 @@ func _check_three_rounds() -> void:
 		_expect(bool(snap["review_visible"]), "第 %d 轮复盘页已打开" % (r + 1))
 		_expect(int(snap["step"]) == STEP_IDLE, "第 %d 轮回到待机" % (r + 1),
 			str(snap["step"]))
-		_expect(int(snap["boxes"]) == 3 and int(snap["decoys"]) == 3,
+		_expect(int(snap["boxes"]) == 3 and int(snap["decoys"]) == 6,
 			"第 %d 轮药盒与形似药已复位" % (r + 1),
 			"%d / %d" % [int(snap["boxes"]), int(snap["decoys"])])
 		_expect(int(snap["checked"]) == 0, "第 %d 轮清单已清空" % (r + 1),

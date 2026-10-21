@@ -53,6 +53,14 @@ extends Resource
 @export var decoy_name: String = ""
 @export var decoy_spec: String = ""
 
+## 第二个形似药（M29 内容扩充：每味药摆三盒，柜面不再空旷）。
+##
+## 每味药配两个形似药，**一个同名不同规格、一个不同剂型**：
+## 只防住「名字」或只防住「剂型」都不够 —— 观众必须同时看两项才能挑对，
+## 这才是「药名 + 规格双核对」这句口号的实物依据。
+@export var decoy2_name: String = ""
+@export var decoy2_spec: String = ""
+
 
 ## 是否配置了形似药。空则不摆 —— 允许留空，免得给「还没想好」的药品
 ## 逼出一个占位名字，那种占位名字最后一定会被当成真的。
@@ -60,9 +68,28 @@ func has_decoy() -> bool:
 	return not decoy_name.is_empty() and not decoy_spec.is_empty()
 
 
+func has_decoy2() -> bool:
+	return not decoy2_name.is_empty() and not decoy2_spec.is_empty()
+
+
 ## 形似药的展示契约（与 `to_item()` 同形，供 M18 的摆放与验收使用）
 func decoy_item() -> Dictionary:
 	return {"name": decoy_name, "spec": decoy_spec}
+
+
+func decoy2_item() -> Dictionary:
+	return {"name": decoy2_name, "spec": decoy2_spec}
+
+
+## 全部形似药（0–2 个）。摆放方只认这个接口，
+## 不关心是「一个」还是「两个」—— 以后再加第三个不用改 Station。
+func decoy_items() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if has_decoy():
+		out.append(decoy_item())
+	if has_decoy2():
+		out.append(decoy2_item())
+	return out
 
 
 ## 适配 UI 契约：ui/checklist_panel.gd 只认 {name, spec}。

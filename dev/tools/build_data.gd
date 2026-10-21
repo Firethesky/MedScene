@@ -28,11 +28,17 @@ const RULES_PATH := "res://resources/data/review_rules.tres"
 ## 数据里没有的东西，界面不可能漏出来。用法在 COUNSELS 表里，另立资源。
 const DRUGS: Array[Dictionary] = [
 	{"file": "drug_amoxicillin.tres", "name": "阿莫西林胶囊", "spec": "0.25g × 24 粒", "slot": 1,
-		"decoy_name": "阿莫西林胶囊", "decoy_spec": "0.5g × 12 粒", "counsel": "counsel_amoxicillin.tres"},
+		"decoy_name": "阿莫西林胶囊", "decoy_spec": "0.5g × 12 粒",
+		"decoy2_name": "阿莫西林颗粒", "decoy2_spec": "0.125g × 24 袋",
+		"counsel": "counsel_amoxicillin.tres"},
 	{"file": "drug_ibuprofen.tres", "name": "布洛芬缓释胶囊", "spec": "0.3g × 20 粒", "slot": 2,
-		"decoy_name": "布洛芬混悬液", "decoy_spec": "儿童 · 100ml", "counsel": "counsel_ibuprofen.tres"},
+		"decoy_name": "布洛芬缓释胶囊", "decoy_spec": "0.4g × 12 粒",
+		"decoy2_name": "布洛芬混悬液", "decoy2_spec": "儿童 · 100ml",
+		"counsel": "counsel_ibuprofen.tres"},
 	{"file": "drug_omeprazole.tres", "name": "奥美拉唑肠溶胶囊", "spec": "20mg × 14 粒", "slot": 3,
-		"decoy_name": "奥美拉唑镁肠溶片", "decoy_spec": "20mg × 7 片", "counsel": "counsel_omeprazole.tres"},
+		"decoy_name": "奥美拉唑肠溶胶囊", "decoy_spec": "10mg × 28 粒",
+		"decoy2_name": "奥美拉唑镁肠溶片", "decoy2_spec": "20mg × 7 片",
+		"counsel": "counsel_omeprazole.tres"},
 ]
 
 ## 用药交代（M13 · T13.1/T13.4）。
@@ -149,6 +155,10 @@ func _build_drugs() -> int:
 		# M18 形似药：同通用名、不同剂型或规格，摆在旁边当「本来可以拿错」的证据
 		drug.decoy_name = String(spec.get("decoy_name", ""))
 		drug.decoy_spec = String(spec.get("decoy_spec", ""))
+		# M29：第二盒形似药。每味药一个同名不同规格 + 一个不同剂型，
+		# 让「只看药名」和「只看剂型」两种偷懒都挑不对（见 docs/CONTENT.md §11）。
+		drug.decoy2_name = String(spec.get("decoy2_name", ""))
+		drug.decoy2_spec = String(spec.get("decoy2_spec", ""))
 		drug.cabinet_slot = int(spec["slot"])
 
 		# 引用必须先落盘再 load：直接塞内存对象也能存，但 .tres 里会变成

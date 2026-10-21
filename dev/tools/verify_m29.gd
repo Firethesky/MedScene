@@ -109,7 +109,8 @@ func _check_box_geometry() -> void:
 	var boxes: Array = _station.call("drug_boxes")
 	var decoys: Array = _station.call("decoys")
 	_expect(boxes.size() == 3, "三味药各一个药盒", "%d 个" % boxes.size())
-	_expect(decoys.size() == 3, "三味药各一个形似药", "%d 个" % decoys.size())
+	# M29 内容扩充：每味药两盒形似药（同名不同规格 + 不同剂型），共 6 盒
+	_expect(decoys.size() == 6, "三味药各两盒形似药", "%d 个" % decoys.size())
 
 	var body: Node = boxes[0].get_node_or_null("Body")
 	var size := Vector3.ZERO
@@ -145,7 +146,7 @@ func _check_box_geometry() -> void:
 		var d: Vector3 = (n as Node3D).global_position - cam.global_position
 		d.y = 0.0
 		worst = maxf(worst, rad_to_deg(acos(clampf(fwd.dot(d.normalized()), -1.0, 1.0))))
-	_expect(worst < half_h, "六盒全部落在水平半视场内",
+	_expect(worst < half_h, "九盒全部落在水平半视场内",
 		"最外 %.1f° / 半视场 %.1f°" % [worst, half_h])
 
 
@@ -403,35 +404,43 @@ func _check_regression() -> void:
 	var same_name := 0
 	var same_spec := 0
 	var same_stripe := 0
+	var stripe_total := 0
 	for b: Node in boxes:
 		var drug: Resource = b.get("drug")
 		var idx: int = int(b.get("index"))
-		var decoy: Node = _station.call("decoy_for", idx)
-		if decoy == null:
-			continue
-		var dn: Label3D = decoy.get_node_or_null("Name") as Label3D
-		var ds: Label3D = decoy.get_node_or_null("Spec") as Label3D
-		if dn != null and dn.text.replace("\n", "") == String(drug.get("name")):
-			same_name += 1
-		if ds != null and ds.text == String(drug.get("spec")):
-			same_spec += 1
-		var sb: Mesh = ((b.get_node("Stripe") as MeshInstance3D).mesh) as Mesh
-		var sd: Mesh = ((decoy.get_node("Stripe") as MeshInstance3D).mesh) as Mesh
 		var mb: StandardMaterial3D = (b.get_node("Stripe") as MeshInstance3D) \
 			.material_override as StandardMaterial3D
-		var md: StandardMaterial3D = (decoy.get_node("Stripe") as MeshInstance3D) \
-			.material_override as StandardMaterial3D
-		if sb is BoxMesh and sd is BoxMesh and mb != null and md != null \
-				and mb.albedo_color.is_equal_approx(md.albedo_color):
-			same_stripe += 1
+		for decoy: Node in _station.call("decoys_for", idx):
+			var dn: Label3D = decoy.get_node_or_null("Name") as Label3D
+			var ds: Label3D = decoy.get_node_or_null("Spec") as Label3D
+			if dn != null and dn.text.replace("\n", "") == String(drug.get("name")):
+				same_name += 1
+			if ds != null and ds.text == String(drug.get("spec")):
+				same_spec += 1
+			var md: StandardMaterial3D = (decoy.get_node("Stripe") as MeshInstance3D) \
+				.material_override as StandardMaterial3D
+			stripe_total += 1
+			if mb != null and md != null and mb.albedo_color.is_equal_approx(md.albedo_color):
+				same_stripe += 1
 	# 阿莫西林的形似药**同名**（都是「阿莫西林胶囊」），差异只在规格 ——
 	# 那正是「必须印规格」的理由。所以判据是「药名或规格至少一项不同」。
-	_expect(same_name + same_spec < boxes.size(),
-		"形似药与真药至少有一项不同（药名或规格）",
-		"同名 %d、同规格 %d / %d" % [same_name, same_spec, boxes.size()])
+	# 每味药两盒：同名的那盒规格必须不同，不同剂型的那盒名字必须不同 ——
+	# 只要「同名且同规格」出现一次，那盒就是真药的复制品，形似点不成立。
+	var both_same := 0
+	for b: Node in boxes:
+		var drug: Resource = b.get("drug")
+		var idx: int = int(b.get("index"))
+		for decoy: Node in _station.call("decoys_for", idx):
+			var dn: Label3D = decoy.get_node_or_null("Name") as Label3D
+			var ds: Label3D = decoy.get_node_or_null("Spec") as Label3D
+			if dn != null and ds != null \
+					and dn.text.replace("\n", "") == String(drug.get("name")) \
+					and ds.text == String(drug.get("spec")):
+				both_same += 1
+	_expect(both_same == 0, "没有一盒形似药与真药完全相同", "%d 盒" % both_same)
 	_expect(same_spec == 0, "形似药与真药的规格不同", "%d 个相同" % same_spec)
-	_expect(same_stripe == boxes.size(), "色条颜色完全相同（形似成立）",
-		"%d/%d" % [same_stripe, boxes.size()])
+	_expect(same_stripe == stripe_total, "色条颜色完全相同（形似成立）",
+		"%d/%d" % [same_stripe, stripe_total])
 
 
 # -------------------------------------------------------------------- 工具

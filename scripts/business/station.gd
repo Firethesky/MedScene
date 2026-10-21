@@ -25,6 +25,10 @@ const RX_PAPER_OFFSET := Vector3(-0.60, 0.012, 0.0)
 ## 往 +X 偏是因为格位标签板在 -0.24 处（`build_scene.gd` 的 LabelPlate），往左会压住它。
 const DECOY_OFFSET_X := 0.19
 
+## 一个格位里三盒的横向位置（相对格位中心）。真药取其中一个，
+## 两盒形似药占另外两个 —— 见 `_rebuild_boxes` 里「真药位置按药错开」的注释。
+const CLUSTER_SLOTS: Array[float] = [-0.19, 0.0, 0.19]
+
 ## 暂存区三盒的横向间距（M10 定 0.14，M29 随盒宽放大改 0.20）。
 ## 判据是「大于盒宽」：盒宽 0.18 时间距 0.14 会让三盒互相压住，
 ## 远看是一坨白块 —— 正是 M10 当年写「间距必须大于盒宽」要避免的现象。
@@ -176,20 +180,42 @@ func _rebuild_boxes() -> void:
 		b.flight_time = pick_time
 		add_child(b)
 		# 盒底贴着层板：锚点给的是层板高度，盒子的原点在几何中心
-		b.global_position = _slot_pos(d.cabinet_slot) + Vector3(0.0, DrugBox.SIZE.y * 0.5, 0.0)
+		# 三盒在格位里按 0.19 m 等距排开，**真药的位置按药错开**：
+		# 第 1 味靠左、第 2 味居中、第 3 味靠右。
+		#
+		# 为什么不错开：三簇都让真药居中，观众看两轮就会总结出「拿中间那盒」——
+		# 那正好绕过了这一轮要证明的事（必须看清药名与规格）。
+		# 错开之后，三次取药分别落在左/中/右，动作本身就在说「他在读标签」。
+		#
+		# 为什么不是三盒一路向右：最外一盒决定「九盒同屏」的可读性下限
+		# （±0.19 m 时 13.9 px，0.38 m 时只有 12.6 px，低于判据）。
+		var real_slot: int = i % CLUSTER_SLOTS.size()
+		b.global_position = _slot_pos(d.cabinet_slot) \
+			+ Vector3(CLUSTER_SLOTS[real_slot], DrugBox.SIZE.y * 0.5, 0.0)
 		# M11：离柜时在格位口打一圈扩散环。绑定盒子本身而不是步骤信号 ——
 		# 取药是逐盒发生的，用步骤信号只能响一次
 		b.interacted.connect(_on_box_taken.bind(b))
 		_boxes.append(b)
 
-		# 形似药（M18）：同格位并排。放在药盒定位之后再摆，
-		# 否则拿到的是盒子还没落到格位时的原点坐标
-		if d.has_decoy():
+		# 形似药（M18 / M29）：同格位并排，真药在中间、形似药一左一右。
+		# 放在药盒定位之后再摆，否则拿到的是盒子还没落到格位时的原点坐标。
+		#
+		# 为什么左右对称而不是三盒一路向右：最外一盒决定了「九盒同屏」的可读性下限
+		# （0.19 m 偏移时 13.9 px，0.38 m 时只有 12.6 px，低于判据）。
+		# 对称摆法把最外盒钉在 ±0.19，同时真药居中，视觉上也更像真实货架。
+		var variants: Array[Dictionary] = d.decoy_items()
+		var free_slots: Array[float] = []
+		for si in CLUSTER_SLOTS.size():
+			if si != real_slot:
+				free_slots.append(CLUSTER_SLOTS[si])
+		for k in variants.size():
 			var decoy := DrugDecoy.new()
-			decoy.name = "DrugDecoy_%d" % (i + 1)
-			decoy.setup(d, i)
+			decoy.name = "DrugDecoy_%d_%d" % [i + 1, k + 1]
+			decoy.setup(d, i, k)
 			add_child(decoy)
-			decoy.global_position = b.global_position + Vector3(DECOY_OFFSET_X, 0.0, 0.0)
+			var dx: float = free_slots[k] if k < free_slots.size() else 0.0
+			decoy.global_position = _slot_pos(d.cabinet_slot) \
+				+ Vector3(dx, DrugBox.SIZE.y * 0.5, 0.0)
 			_decoys.append(decoy)
 
 
@@ -452,8 +478,19 @@ func decoys() -> Array[DrugDecoy]:
 
 
 ## 某味药旁边的形似药（按处方下标）。没配则 null
+## 某味药的第一盒形似药（右侧那盒）。保留这个接口是因为 M18 的断言
+## 只认「右侧 0.19 m」这一个位置；要遍历全部用 `decoys_for()`。
 func decoy_for(index: int) -> DrugDecoy:
 	for d in _decoys:
-		if is_instance_valid(d) and d.index == index:
+		if is_instance_valid(d) and d.index == index and d.variant == 0:
 			return d
 	return null
+
+
+## 某味药的全部形似药（M29 起 2 盒）。顺序与 `Drug.decoy_items()` 一致。
+func decoys_for(index: int) -> Array[DrugDecoy]:
+	var out: Array[DrugDecoy] = []
+	for d in _decoys:
+		if is_instance_valid(d) and d.index == index:
+			out.append(d)
+	return out
