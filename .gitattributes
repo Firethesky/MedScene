@@ -60,3 +60,18 @@
 *.json   text eol=lf
 *.shader text eol=lf
 *.py     text eol=lf
+
+# --- 例外：患者模型走普通对象，不进 LFS ---
+#
+# 依据 DESIGN_V3 §6-D2（2026-10-21 定案）。
+# `resources/models/low_poly_people` 整个目录 5.7 MB（gltf + bin + 2 张 1K 贴图），
+# 属上面「刻意不走 LFS」那一类：LFS 是为「单个几十 MB 起」的资产准备的，
+# 5.7 MB 走 LFS 的收益是负的 —— 多一次网络往返、多一份指针文件，
+# 换不来任何克隆体积优势。
+#
+# 同时这条规则绕开了本机 LFS filter 断链的问题（见 docs/ENGINE.md §6）：
+# 不修 PATH 也能正常 `git add` 这个模型。
+#
+# ⚠️ 规则必须写在 LFS 段之后：gitattributes 是后者覆盖前者。
+# ⚠️ 这条是**豁免**，不是删除 LFS 规则 —— 将来引入真正的大 glb（>50 MB）仍然走 LFS。
+resources/models/** -filter -text
