@@ -533,6 +533,17 @@ func _enter_hooks(step: int) -> void:
 			# 清单与屏幕同时出现，观众看到的是因果，不是两件先后无关的事。
 			_checked_idx.clear()
 			_publish_prescription()
+			# M21 集成验收补：**M8 接流程时漏了这一行**。
+			#
+			# 显示器靠 `prescription_updated` 也能切到处方态（MonitorScreen 的
+			# `_on_prescription` 直接调 `_show_prescription`），所以画面看起来是对的 ——
+			# 但 `screen_content_changed` 这条「态」通道少了 `prescription`，
+			# 于是任何订阅态变化的模块都会漏掉接单扫描这一次。M20 的扫描音效就漏了。
+			#
+			# 为什么 M6 没发现：它直接 `emit_signal("screen_content_changed", &"prescription")`
+			# 来验显示器的响应，测的是「显示器认得这个 id」，不是「流程真的发了这个 id」。
+			# 部件级断言与系统级断言的差别，就在这一行上。
+			EventBus.screen_content_changed.emit(&"prescription")
 			EventBus.toast.emit("请转身取药")
 		Step.DELIVER:
 			EventBus.screen_content_changed.emit(&"checkout")
