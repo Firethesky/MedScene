@@ -177,6 +177,14 @@ const LOOP_DELAY := 3.0
 ## 立刻开页会让观众看到「画面跳了一下 + 卡片已经盖上来」，0.4 s 让复位落定。
 const REVIEW_DELAY := 0.4
 
+## 拦截分支的回待机间隔（秒）。比 `LOOP_DELAY` 短，因为这一段没有「交付」：
+## 患者只需要滑出画面（1.5 s），然后复盘就该弹出来（需求 §3.2-4「立刻弹复盘页」）。
+## 用 3.0 会让观众在空场景前等一秒半，而拦截分支恰恰是最需要「干脆」的一条路。
+##
+## 取 `minf(loop_delay, 本值)` 而不是直接用它：验收会把 `loop_delay` 压到 0.05，
+## 写死 1.8 会让 `verify_m22` 的拦截用例多等 1.75 s × 3 次。
+const INTERCEPT_DELAY := 1.8
+
 ## 复盘页最短停留（毫秒）。只做防抖，不再承担「等患者走完」——
 ## 那件事已经由 LOOP_DELAY 保证。0.3 s 挡住「连按两下 F」的第二下。
 const MIN_REVIEW_MS := 300
@@ -346,6 +354,10 @@ func _apply_facts(action: StringName) -> void:
 			# 拦截 → 待机 会在同一帧归档并清场，局部变量活不过那一帧。
 			_record.intercepted = true
 			EventBus.step_branched.emit(&"intercept")
+			# 喇叭只出电子音，说了什么由字幕表达（需求 §6.2）。
+			# 文案写在 Director 而不是喇叭里：喇叭是设备，不认识「该说什么」——
+			# 与 `_enter_hooks` 里的 toast 同一条理由
+			EventBus.subtitle.emit("请这位患者到窗口核对一下信息", 2.6)
 		_:
 			pass
 
@@ -574,14 +586,17 @@ func _advance_to(next: int) -> void:
 	# 滑出必须从按下 F 的那一刻开始，而不是等间隔结束（那时已经在待机了）。
 	EventBus.step_leaving.emit(int(current_step))
 
-	# 只有「交付 → 待机」这一条是正常结束，才可能开复盘。
+	# 「交付 → 待机」与「拦截 → 待机」都要开复盘（需求 §3.2-4：拦截后立刻弹复盘）。
 	# 写在 _advance_to 而不是 _go_to：_go_to 也会被 reset()/jump_to() 调用，
 	# 那两个入口都不该弹出复盘页。
-	if current_step == Step.DELIVER and next == Step.IDLE:
+	if next == Step.IDLE and (current_step == Step.DELIVER or _record.intercepted):
 		_review_pending = true
 
-	# 唯一的延迟迁移：交付 → 待机。其余迁移都在按下 F 的那一帧完成。
+	# 唯一的延迟迁移：交付 → 待机（拦截也是回待机，但间隔更短）。
+	# 其余迁移都在按下 F 的那一帧完成。
 	var delay: float = loop_delay if next == Step.IDLE else 0.0
+	if next == Step.IDLE and _record.intercepted:
+		delay = minf(delay, INTERCEPT_DELAY)
 	if delay <= 0.0:
 		if next == Step.IDLE:
 			_archive_round()

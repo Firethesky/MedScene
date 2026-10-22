@@ -33,8 +33,20 @@ var base_energy := 0.0:
 			glow_material.emission_energy_multiplier = v
 
 
+## 可用 = 「这一步有这个物件的动作」**且**「这个动作此刻被允许」。
+##
+## 第二个条件不是多余的：`intercept` 在迁移表里存在，但姓名相符时被
+## `Director._guard()` 拒掉（M22）。只看第一步的话，相符轮次里喇叭照样会亮、
+## 照样被吸附、照样显示「按 F · 劝离」—— 玩家按下去才被告知「现在不需要」。
+## 需求 §6.2 / 验收 ① 要的正是「相符时它根本不出现」，所以必须问同一个守卫。
+##
+## 走 `is_action_allowed()` 而不是自己判断 `name_match`：守卫只有一处定义，
+## 物件侧加第二份判断就等着两边不一致。
 func _extra_available() -> bool:
-	return actions.has(int(Director.current_step))
+	var step: int = int(Director.current_step)
+	if not actions.has(step):
+		return false
+	return Director.is_action_allowed(actions[step])
 
 
 ## 名称标签默认取物件名（"处方单"），而提示取动作名（"按 F · 接单"）——
@@ -48,9 +60,14 @@ func _ready() -> void:
 
 ## 当前步骤用不到这个物件时，只显示物件名，**不显示「按 F」** ——
 ## 让人以为能按、按下去却弹「现在不需要」，比直接不提示更糟。
+##
+## M26：判断条件从「这一步有没有映射」收紧到「这个动作此刻允不允许」。
+## 喇叭在 `VERIFY_ID` 有映射，但姓名相符时 `intercept` 被守卫拒掉 ——
+## 只看映射的话，相符轮次里它会理直气壮地显示「按 F · 劝离患者」，
+## 玩家按下去才被告知「现在不需要」。验收 ① 要的正是「根本不出现」。
 func get_prompt() -> String:
 	var step: int = int(Director.current_step)
-	if prompts.has(step):
+	if prompts.has(step) and is_available():
 		return "按 F · %s" % String(prompts[step])
 	return prompt_text
 

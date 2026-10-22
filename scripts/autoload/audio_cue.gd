@@ -24,6 +24,12 @@ const SFX_PATHS := {
 	&"beep": "res://audio/sfx/beep.wav",
 	&"place": "res://audio/sfx/place.wav",
 	&"deliver": "res://audio/sfx/deliver.wav",
+	# M26：喇叭的两种非语义电子音。
+	#   counsel   —— 交付前告知用法（下行两音，像广播）
+	#   intercept —— 核对不符时劝离患者（高频三连，比广播急）
+	# 两者必须一听就分开（需求 §6.2 / §8.3），参数差写在 build_sfx.py 里
+	&"counsel": "res://audio/sfx/counsel.wav",
+	&"intercept": "res://audio/sfx/intercept.wav",
 }
 
 const BUS_NAME := &"SFX"
@@ -72,6 +78,9 @@ func _ready() -> void:
 	EventBus.screen_content_changed.connect(_on_screen_content_changed)
 	EventBus.drug_placed.connect(_on_drug_placed)
 	EventBus.drug_delivered.connect(_on_drug_delivered)
+	# M26：喇叭
+	EventBus.step_branched.connect(_on_step_branched)
+	EventBus.counsel_requested.connect(_on_counsel_requested)
 	print("[AudioCue] ready, cues=%d, missing=%d" % [_players.size(), _missing.size()])
 
 
@@ -117,6 +126,20 @@ func _on_drug_placed() -> void:
 
 func _on_drug_delivered() -> void:
 	play(&"deliver")
+
+
+## 拦截分支：劝离音。绑 `step_branched` 而不是 `step_changed` ——
+## 拦截与「正常交付回待机」在 step_changed 上完全一样（都回 IDLE），
+## 只有分支信号分得开。
+func _on_step_branched(branch: StringName) -> void:
+	if branch == &"intercept":
+		play(&"intercept")
+
+
+## 告知用法：广播音。与交代面板同时发生 —— 声音说「有广播」，
+## 面板说「广播了什么」。喇叭本身不念字句（需求 §6.2）。
+func _on_counsel_requested() -> void:
+	play(&"counsel")
 
 
 # ------------------------------------------------------------------ 静音

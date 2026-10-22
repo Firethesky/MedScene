@@ -38,6 +38,12 @@ const SILL_TILT_DEG := -55.0
 ## 桌面态：完全平放，字朝上，纸的上沿朝远处（正常的桌面阅读方向）
 const DESK_TILT_DEG := -90.0
 
+## 拦截时纸飞回患者手中的落点：窗台之外 0.65 m、抬高 4 cm。
+## 患者站位在 z = −2.55，纸停在 z ≈ −1.85（窗口外沿附近）——
+## 再远会穿进玻璃，再近看起来像「还留在窗台上」。
+const RETURN_DEPTH := -0.65
+const RETURN_TIME := 0.70
+
 ## 各段动画时长（秒）。全部可被验收压到毫秒级
 @export var place_time := 0.45
 @export var move_time := 0.42
@@ -107,6 +113,7 @@ func _ready() -> void:
 	EventBus.round_reset.connect(_on_round_reset)
 	EventBus.round_identity_ready.connect(_on_identity_ready)
 	EventBus.prescription_updated.connect(_on_prescription_updated)
+	EventBus.step_branched.connect(_on_step_branched)
 
 
 ## Station 在建好锚点之后调用。位置从锚点来，本文件不认房间尺寸
@@ -281,6 +288,25 @@ func _place_on_sill() -> void:
 	global_transform = start
 	_sync_hit()
 	_fly(_sill_xf(), place_time, 0.0)
+
+
+## 拦截：清单飞回患者手中（需求 §3.2-2）。
+##
+## 这是「一个动作完成拦截」的一半 —— 另一半是患者离场（`PatientStage`）。
+## 玩家此刻不可能把纸举在眼前（举起态占 UI 锁，点不到喇叭），
+## 所以这里只处理桌面态；仍然调一次 `_hold_lock(false)` 做兜底，
+## 免得将来有人给喇叭开一条「举起时也能点」的口子时锁泄漏。
+func _on_step_branched(branch: StringName) -> void:
+	if branch != &"intercept":
+		return
+	_hold_lock(false)
+	_lowering = false
+	_collapse_pending = false
+	state = State.COLLAPSED
+	var target := _desk_xf()
+	target.origin = _sill_pos + Vector3(0.0, 0.04, RETURN_DEPTH)
+	_fly(target, RETURN_TIME, 0.0, func() -> void:
+		visible = false)
 
 
 func _on_identity_ready(_id: Variant) -> void:

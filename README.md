@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M25 / M29 完成）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M25 / M26 / M29 完成）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -690,7 +690,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M23 | 轮次身份与错误判定（姓名池 / 掷点 / 年龄带 / 种子） | 37 | ✅ 完成 | `docs/IDENTITY.md` §M23 |
 | M24 | 纸质清单（三态 + SubViewport + 举起占锁） | 75 | ✅ 完成 | `docs/UI.md` §4A |
 | M25 | 九盒药柜 + 形似药可取 + 错药放回（双面标签） | 74 | ✅ 完成 | `docs/EVIDENCE.md` §2 |
-| M26 | 喇叭与告知/劝离 | — | 未开工 | — |
+| M26 | 喇叭：一次点击拦截 + 交付前告知（字幕 + 两条电子音） | 51 | ✅ 完成 | `docs/AUDIO.md` §2 |
 | M27 | 扫描打包 | — | 未开工 | — |
 | M28 | 显示器 8 态与警示牌 | — | 未开工 | — |
 | M30 | 患者模型接入 | — | 未开工 | — |
@@ -729,3 +729,16 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    复盘红条「取错药」读前者 —— 「取错 → 放回 → 取对」是正确路径，不该变红。
    `drug_name_checked` 由「对准」写入（`set_highlight`），形似药不记。
 4. **暂存区固定槽位**（3 列 × 3 行）：取药/放回/再取不会让盒子左右跳。
+
+**M26 改变了四件事**：
+
+1. **窗台多了喇叭**（`Station/SpeakerHit` + 实体几何）：`VERIFY_ID` 点它是 `intercept`，
+   `DELIVER` 点它是 `counsel`。`intercept` 的守卫在 Director 里，
+   代理通过 `StepProxy._extra_available()` 问同一个接口 —— **相符轮次它不亮、不显示「按 F」、按下被拒**。
+2. **拦截也会弹复盘**：原来 `_review_pending` 只在「交付 → 待机」设置，
+   拦截路径回待机后不会开复盘。现在两条结束路径都开，且拦截的回待机间隔是
+   `INTERCEPT_DELAY = 1.8 s`（患者滑出 1.5 s + 余量），不是 3.0 s。
+3. **字幕接口**：`EventBus.subtitle(text, seconds)` + `HUD/Root/Subtitle`（底部居中、带引号）。
+   喇叭只出非语义电子音，说了什么由字幕表达；字幕与 toast 是两条通道。
+4. **两条新音效**：`counsel`（下行两音，广播）/ `intercept`（高频三连，劝离）。
+   判据是过零率比值 ≥ 1.25（实测约 2×）+ 时长差；两条都 ≤ 600 ms。

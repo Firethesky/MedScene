@@ -48,6 +48,9 @@ SPECS = {
     "beep":    {"peak_dbfs": -16.0, "max_ms": 250},
     "place":   {"peak_dbfs": -20.0, "max_ms": 200},
     "deliver": {"peak_dbfs": -18.0, "max_ms": 600},
+    # M26：喇叭的两种非语义电子音。劝离必须与普通广播可区分（需求 §6.2 / §8.3）
+    "counsel":   {"peak_dbfs": -18.0, "max_ms": 500},
+    "intercept": {"peak_dbfs": -17.0, "max_ms": 400},
 }
 
 
@@ -191,12 +194,49 @@ def build_deliver():
     return buf
 
 
+def build_counsel():
+    """广播告知：两声下行「叮—咚」（A5 → E5），像候药窗口的广播提示。
+
+    下行而不是上行：上行三音已经是「交付完成」（deliver），两者必须一听就分开。
+    两音各 200 ms、重叠 80 ms，总长 380 ms —— 重叠让两音连成一句。
+    """
+    total = ms(380)
+    buf = [0.0] * total
+    for freq, offset_ms in ((880.0, 0), (659.25, 120)):
+        part = tone(freq, 200.0, attack_ms=6.0, decay_power=2.2,
+                    partials=((1, 1.0), (2, 0.20)))
+        mix_into(buf, part, ms(offset_ms))
+    return buf
+
+
+def build_intercept():
+    """劝离：三声急促的高频脉冲（1560 Hz），间隔 110 ms。
+
+    比广播音高一个八度、节奏更密 —— 「叫住一个人」和「通知一件事」的差别
+    就在这里。频谱重心约为广播音的两倍，`verify_m26` 按这个参数判两者可区分，
+    不靠听感（验收无法听）。
+    """
+    total = ms(330)
+    buf = [0.0] * total
+    one = tone(1560.0, 70.0, attack_ms=2.0, decay_power=3.5,
+               partials=((1, 1.0), (2, 0.25)))
+    for offset_ms in (0, 110, 220):
+        mix_into(buf, one, ms(offset_ms))
+    return buf
+
+
 BUILDERS = {
     "call": build_call,
     "beep": build_beep,
     "place": build_place,
     "deliver": build_deliver,
+    "counsel": build_counsel,
+    "intercept": build_intercept,
 }
+
+## 生成顺序。用列表而不是 `BUILDERS.keys()` 的隐式顺序：
+## 输出表格要稳定，且「先四个旧的、后两个新的」能让人一眼看出本轮加了什么
+ORDER = ("call", "beep", "place", "deliver", "counsel", "intercept")
 
 
 # --------------------------------------------------------------------- 校验
@@ -251,7 +291,7 @@ def main():
     print("-" * 68)
 
     all_ok = True
-    for name in ("call", "beep", "place", "deliver"):
+    for name in ORDER:
         buf = BUILDERS[name]()
         buf = highpass(buf, HPF_CUTOFF)
         buf = normalize(buf, SPECS[name]["peak_dbfs"])
@@ -264,7 +304,7 @@ def main():
 
     print()
     print("输出目录：%s" % OUT_DIR)
-    for name in ("call", "beep", "place", "deliver"):
+    for name in ORDER:
         p = os.path.join(OUT_DIR, name + ".wav")
         print("  %-14s %6d 字节" % (os.path.basename(p), os.path.getsize(p)))
     print()

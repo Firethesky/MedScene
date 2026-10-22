@@ -99,11 +99,19 @@ func _run() -> void:
 # ------------------------------------------------------------------ 素材
 
 func _check_assets() -> void:
-	print("[素材] 四个 wav 的参数回读")
+	print("[素材] wav 的参数回读")
 	var missing := _audio.call("missing_streams") as Array
-	_expect(missing.is_empty(), "四个音效全部加载成功", str(missing))
-	_expect(int((_audio.call("cue_ids") as Array).size()) == 4, "cue 表有 4 项",
-		str((_audio.call("cue_ids") as Array).size()))
+	_expect(missing.is_empty(), "全部音效加载成功", str(missing))
+	# M26 加了喇叭的两条（counsel / intercept），所以不再钉死 4 ——
+	# 判据改成「四条基础音都在 + 表里没有多余项」，
+	# 将来 M31 扩到 12 条时这条不用再改
+	var ids: Array = _audio.call("cue_ids")
+	var base_missing := 0
+	for c in ["call", "beep", "place", "deliver"]:
+		if not ids.has(StringName(c)):
+			base_missing += 1
+	_expect(base_missing == 0, "四条基础音效都在 cue 表里", "缺 %d" % base_missing)
+	_expect(ids.size() >= 4, "cue 表至少 4 项（M26 起 6 项）", str(ids.size()))
 
 	for cue in ["call", "beep", "place", "deliver"]:
 		var s: AudioStreamWAV = _audio.call("stream_of", StringName(cue)) as AudioStreamWAV
@@ -194,7 +202,8 @@ func _check_bus() -> void:
 			String(AudioServer.get_bus_send(idx)))
 
 	var players: Array = _audio.call("all_players")
-	_expect(players.size() == 4, "四个播放器", str(players.size()))
+	var cue_n: int = (_audio.call("cue_ids") as Array).size()
+	_expect(players.size() == cue_n, "每个 cue 一个播放器", "%d / %d" % [players.size(), cue_n])
 	var wrong: Array[String] = []
 	for p in players:
 		var ap: AudioStreamPlayer = p as AudioStreamPlayer
@@ -209,9 +218,11 @@ func _check_no_bgm() -> void:
 	print("[范围] 无 BGM、无人声")
 	var all: Array[AudioStreamPlayer] = []
 	var p3d := 0
+	var cue_n: int = (_audio.call("cue_ids") as Array).size()
 	_collect_players(root, all, func() -> void: p3d += 1)
-	# 多一个播放器就可能是 BGM。AudioCue 自己只建 4 个
-	_expect(all.size() == 4, "全场景只有 4 个 AudioStreamPlayer", str(all.size()))
+	# 多一个播放器就可能是 BGM。AudioCue 自己按 cue 表建，一条不多
+	_expect(all.size() == cue_n, "全场景播放器数 = cue 表条数（没有多余音源）",
+		"%d / %d" % [all.size(), cue_n])
 	_expect(p3d == 0, "没有 AudioStreamPlayer3D", str(p3d))
 
 	var looped: Array[String] = []

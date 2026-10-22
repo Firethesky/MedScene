@@ -19,11 +19,17 @@ const GUIDE_FADE_OUT := 0.18
 ## 两条边缘引导的纵向位置（视口高度比例）。必须错开：
 ## 患者引导 62%、步骤指引 50%，两者同时出现时上下分开、互不覆盖。
 ## 步骤指引放 50% 是因为它与准星同高 —— 眼睛不必离开画面中心就能读到「该转身了」。
+## 字幕默认停留时长（秒）。广播是「一句话」，2.6 s 够读完
+const SUBTITLE_HOLD := 2.6
+## 字幕淡入淡出（秒）。比 toast 慢一点：广播的语气本来就慢
+const SUBTITLE_FADE := 0.22
+
 const PATIENT_GUIDE_ANCHOR := 0.62
 const STEP_GUIDE_ANCHOR := 0.50
 
 @onready var _prompt: Label = $Root/Prompt
 @onready var _toast: Label = $Root/Toast
+@onready var _subtitle: Label = $Root/Subtitle
 @onready var _guidance: Label = $Root/Guidance
 @onready var _step_guide: Label = $Root/StepGuide
 @onready var _step_num: Label = $Root/StepBar/HBox/Num
@@ -42,6 +48,7 @@ var dev_checklist := OS.is_debug_build()
 
 var _prompt_tween: Tween
 var _toast_tween: Tween
+var _subtitle_tween: Tween
 var _guide_tween: Tween
 var _step_tween: Tween
 
@@ -58,6 +65,7 @@ var _step_patient := false
 func _ready() -> void:
 	_prompt.modulate.a = 0.0
 	_toast.modulate.a = 0.0
+	_subtitle.modulate.a = 0.0
 	_guidance.modulate.a = 0.0
 	_step_guide.modulate.a = 0.0
 	# 纵向位置以常量为准（.tscn 里的值只是编辑器预览）：
@@ -69,6 +77,8 @@ func _ready() -> void:
 	EventBus.prompt_show.connect(_on_prompt_show)
 	EventBus.prompt_hide.connect(_on_prompt_hide)
 	EventBus.toast.connect(show_toast)
+	# M26：喇叭广播的字幕（喇叭本身只出电子音）
+	EventBus.subtitle.connect(show_subtitle)
 	EventBus.step_blocked.connect(show_toast)
 	EventBus.step_changed.connect(_on_step_changed)
 	# M8：处方只有一条数据通道 —— Director 广播 prescription_updated，
@@ -336,6 +346,30 @@ func show_toast(text: String) -> void:
 	_toast_tween.tween_property(_toast, "modulate:a", 1.0, FADE_IN)
 	_toast_tween.tween_interval(TOAST_HOLD)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, FADE_OUT)
+
+
+## 屏幕字幕（M26）。`seconds` 是停留时长，0 用默认值。
+##
+## 与 toast 的区别是**语义**，不是位置：toast 是系统对玩家说话（「现在不需要取药」），
+## 字幕是场景里的广播内容（「请到窗口核对信息」）。所以字幕带引号、字号更大、
+## 位置更低 —— 观众一眼分得清哪句是剧情、哪句是提示。
+func show_subtitle(text: String, seconds: float = 0.0) -> void:
+	if text.is_empty():
+		return
+	_subtitle.text = "「%s」" % text
+	if _subtitle_tween != null and _subtitle_tween.is_valid():
+		_subtitle_tween.kill()
+	_subtitle_tween = create_tween()
+	_subtitle_tween.tween_property(_subtitle, "modulate:a", 1.0, SUBTITLE_FADE)
+	_subtitle_tween.tween_interval(SUBTITLE_HOLD if seconds <= 0.0 else seconds)
+	_subtitle_tween.tween_property(_subtitle, "modulate:a", 0.0, SUBTITLE_FADE)
+
+
+## 当前字幕（验收读它；空字符串 = 没有字幕）
+func subtitle_text() -> String:
+	if _subtitle.modulate.a <= 0.01:
+		return ""
+	return _subtitle.text
 
 
 # ------------------------------------------------------------------ 步骤条

@@ -62,6 +62,10 @@ var _beam_proxy: StepProxy
 ## 所以两者的关系是「代理绑定纸」，不是父子
 var _paper: RxPaper
 var _rx_hit: RxPaperHit
+## 喇叭（M26）：一个物件两个步骤两个动作 —— 核对不符时劝离、交付前告知用法
+var _speaker_proxy: StepProxy
+## 喇叭口的材质。高亮作用在它上面，见 `_build_speaker()`
+var _speaker_mat: StandardMaterial3D
 
 ## 重建代数：交付飞行的收尾协程只在「期间没有重建过」时才销毁药盒，
 ## 否则会把下一轮刚建出来的盒子删掉
@@ -75,6 +79,7 @@ func _ready() -> void:
 		return
 
 	_build_paper()
+	_build_speaker()
 	_build_proxies()
 	_rebuild_boxes()
 
@@ -94,8 +99,17 @@ func _build_proxies() -> void:
 		{Director.Step.IDLE: &"call"},
 		{Director.Step.IDLE: "叫号"})
 
+	# 喇叭（M26）：窗台上，两个步骤两个动作。几何由 `_build_speaker()` 建好，
+	# 这里只补「哪一步做什么」。
+	#
+	# `intercept` 只在姓名不符时可用 —— 守卫在 Director 里，
+	# 代理通过 `_extra_available()` 问同一个接口（见 step_proxy.gd）
+	_speaker_proxy = _proxy("SpeakerHit", _anchor("DeliveryArea") + Vector3(0.55, 0.03, 0.0),
+		Vector3(0.20, 0.18, 0.20), _speaker_mat, "喇叭",
+		{Director.Step.VERIFY_ID: &"intercept", Director.Step.DELIVER: &"counsel"},
+		{Director.Step.VERIFY_ID: "劝离患者", Director.Step.DELIVER: "告知用法"})
+
 	# 纸质清单（M24）：三态与命中代理都由 `_build_paper()` 建好。
-	# 这里不再造代理 —— 纸的可用性随「桌面 / 举起 / 收起」变化，
 	# 不是「步骤 → 动作」的一对一映射（见 rx_paper_hit.gd 的说明）。
 
 	# 扫描仪：第 6 步的结束动作「扫描出库并打包」。
@@ -306,6 +320,11 @@ func _update_equipment(step: int) -> void:
 	if _rx_hit != null:
 		_rx_hit.base_energy = 1.2 if (step == Director.Step.TAKE_RX
 			or step == Director.Step.VERIFY_ID) else 0.0
+	# 喇叭（M26）：用 `is_available()` 而不是「步骤对不对」——
+	# 相符轮次里 `intercept` 被守卫拒掉，喇叭就该是暗的，
+	# 亮着等于暗示「这里可以按」
+	if _speaker_proxy != null:
+		_speaker_proxy.base_energy = 1.2 if _speaker_proxy.is_available() else 0.0
 
 
 func _beam_base(step: int) -> float:
@@ -428,6 +447,77 @@ func _glow(path: String) -> StandardMaterial3D:
 	dup.emission_enabled = true
 	mi.material_override = dup
 	return dup
+
+
+## 喇叭（M26）：窗台上一件真实物件，不是「贴在窗台上的代理」。
+##
+## 四个部件就够读出「这是喇叭」：底座、机身、锥形喇叭口、发声面。
+## 口朝 +Z（玩家侧）—— 它是对着药师说话的设备，不是对着患者。
+## 自发光只给发声面：整只喇叭一起亮会像一块灯牌，
+## 而「对准时亮的是发声的那个面」才读得出「这里会响」。
+func _build_speaker() -> void:
+	var root := Node3D.new()
+	root.name = "Speaker"
+	add_child(root)
+	root.global_position = _anchor("DeliveryArea") + Vector3(0.55, 0.0, 0.0)
+
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.17, 0.19, 0.22)
+	dark.roughness = 0.5
+	dark.metallic = 0.4
+
+	var base := MeshInstance3D.new()
+	base.name = "SpeakerBase"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.14, 0.02, 0.14)
+	base.mesh = bm
+	base.material_override = dark
+	root.add_child(base)
+	base.position = Vector3(0.0, 0.012, 0.0)
+
+	var body := MeshInstance3D.new()
+	body.name = "SpeakerBody"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.040
+	cm.bottom_radius = 0.048
+	cm.height = 0.10
+	body.mesh = cm
+	body.material_override = dark
+	root.add_child(body)
+	body.position = Vector3(0.0, 0.072, 0.0)
+
+	# 喇叭口：锥面朝 +Z（玩家侧）。CylinderMesh 的轴是 Y，
+	# **绕 X 转 +90°** 才让「顶面」（大端）指向 +Z —— 转 −90° 是反的，
+	# 从玩家看过去只剩一个直径 4 cm 的小口，像一颗发光的球（第一版就是这样）
+	var horn := MeshInstance3D.new()
+	horn.name = "SpeakerHorn"
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.075
+	hm.bottom_radius = 0.022
+	hm.height = 0.06
+	horn.mesh = hm
+	horn.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	horn.material_override = dark
+	root.add_child(horn)
+	horn.position = Vector3(0.0, 0.072, 0.055)
+
+	var mouth := MeshInstance3D.new()
+	mouth.name = "SpeakerMouth"
+	var mm := CylinderMesh.new()
+	mm.top_radius = 0.062
+	mm.bottom_radius = 0.062
+	mm.height = 0.004
+	mouth.mesh = mm
+	mouth.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	root.add_child(mouth)
+	mouth.position = Vector3(0.0, 0.072, 0.083)
+
+	_speaker_mat = dark.duplicate() as StandardMaterial3D
+	_speaker_mat.albedo_color = Color(0.10, 0.42, 0.50)
+	_speaker_mat.emission_enabled = true
+	_speaker_mat.emission = Color(0.10, 0.60, 0.70)
+	_speaker_mat.emission_energy_multiplier = 0.0
+	mouth.material_override = _speaker_mat
 
 
 ## 纸质清单（M24）：实例化纸 + 建命中代理。

@@ -60,6 +60,14 @@ signal prompt_hide()
 ## 屏幕中上方的短提示（M5/M6 接入）
 signal toast(text: String)
 
+## 屏幕字幕（M26 接入，HUD 消费）。
+##
+## 喇叭只出非语义电子音，**不念字句**（需求 §6.2 / §8.3）——
+## 「广播说了什么」由这条字幕表达。与 toast 分开：
+## toast 是给玩家看的操作反馈（顶部、短、小），字幕是「场景里的广播内容」
+## （底部、大、带引号），两者混用会让观众分不清哪句是系统提示、哪句是剧情。
+signal subtitle(text: String, seconds: float)
+
 ## 鼠标模式变化（M4 接入）。mode 取 InputRouter.Mode 枚举值：
 ## 0 = 光标可见（默认），1 = 环顾中（光标锁定）。
 ## M6 的面板打开/关闭、M5 的提示显隐都订阅这一个信号，避免各自判断 Input.mouse_mode。

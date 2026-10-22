@@ -94,6 +94,15 @@ func _on_step_changed(step: int, _payload: Dictionary) -> void:
 func _on_step_leaving(step: int) -> void:
 	if step == Director.Step.DELIVER:
 		_begin_leave()
+		return
+	# M26 拦截分支：患者也要离场（需求 §3.2-3）。
+	#
+	# 为什么不能只看「离开 VERIFY_ID」：正常核对完成（放下清单 → 取药）同样
+	# 会发 `step_leaving(VERIFY_ID)`，那时患者必须留在窗口。两条路在
+	# `step_leaving` 上完全一样，只有分支事实分得开 —— `_apply_facts()` 在
+	# `_advance_to()` 之前写 `intercepted`，所以这里读到的一定是本轮的值。
+	if step == Director.Step.VERIFY_ID and Director.branch_taken() == &"intercept":
+		_begin_leave()
 
 
 ## 兜底：复位时立刻移除，不等滑出动画。
