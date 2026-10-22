@@ -30,6 +30,17 @@ const SFX_PATHS := {
 	# 两者必须一听就分开（需求 §6.2 / §8.3），参数差写在 build_sfx.py 里
 	&"counsel": "res://audio/sfx/counsel.wav",
 	&"intercept": "res://audio/sfx/intercept.wav",
+	# M31：物件音。这 7 条不是「提示」，是「这个东西动了一下」——
+	# 需求 §8.2 的 10 行里，「返还清单」复用 paper_place、「取错药」不出声，
+	# 所以新增文件是 7 个而不是 8 个（方案里写「扩到 12 条」是漏算了 M26 的两条，
+	# 实际 13 条，见 DESIGN_V3 §2-M31 实施注）。
+	&"step": "res://audio/sfx/step.wav",
+	&"paper_place": "res://audio/sfx/paper_place.wav",
+	&"paper_fly": "res://audio/sfx/paper_fly.wav",
+	&"paper_lift": "res://audio/sfx/paper_lift.wav",
+	&"speaker_click": "res://audio/sfx/speaker_click.wav",
+	&"pick": "res://audio/sfx/pick.wav",
+	&"pack": "res://audio/sfx/pack.wav",
 }
 
 const BUS_NAME := &"SFX"
@@ -81,6 +92,15 @@ func _ready() -> void:
 	# M26：喇叭
 	EventBus.step_branched.connect(_on_step_branched)
 	EventBus.counsel_requested.connect(_on_counsel_requested)
+	# M31：物件音。全部绑「动作完成的时刻」，不绑步骤迁移 ——
+	# 步骤迁移只说明流程走到哪，不说明「刚才那一下有没有发生」
+	EventBus.patient_step.connect(_on_patient_step)
+	EventBus.drug_picked.connect(_on_drug_picked)
+	EventBus.paper_placed.connect(_on_paper_placed)
+	EventBus.paper_flying.connect(_on_paper_flying)
+	EventBus.paper_lifted.connect(_on_paper_lifted)
+	EventBus.speaker_pressed.connect(_on_speaker_pressed)
+	EventBus.pack_started.connect(_on_pack_started)
 	print("[AudioCue] ready, cues=%d, missing=%d" % [_players.size(), _missing.size()])
 
 
@@ -140,6 +160,40 @@ func _on_step_branched(branch: StringName) -> void:
 ## 面板说「广播了什么」。喇叭本身不念字句（需求 §6.2）。
 func _on_counsel_requested() -> void:
 	play(&"counsel")
+
+
+# ------------------------------------------------------- 物件音（M31）
+
+func _on_patient_step() -> void:
+	play(&"step")
+
+
+## 取药：拿对拿错**同一份资源**（需求 §8.2）。
+## 这个回调不收任何参数 —— 接收端没有「对不对」这个概念，想区分也做不到。
+func _on_drug_picked() -> void:
+	play(&"pick")
+
+
+func _on_paper_placed() -> void:
+	play(&"paper_place")
+
+
+func _on_paper_flying() -> void:
+	play(&"paper_fly")
+
+
+func _on_paper_lifted() -> void:
+	play(&"paper_lift")
+
+
+func _on_speaker_pressed() -> void:
+	play(&"speaker_click")
+
+
+## 打包：绑 `pack_started`（袋口刚张开）而不是 `checkout_started`（玩家按下那一刻）。
+## 一个动作走三段，声音要落在「打包」这一段 —— 按下就响会变成「扫描仪咔了一声」
+func _on_pack_started() -> void:
+	play(&"pack")
 
 
 # ------------------------------------------------------------------ 静音

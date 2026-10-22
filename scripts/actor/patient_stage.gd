@@ -47,7 +47,16 @@ var _leaving := false
 var _variant := 0
 var _entry := Vector3.ZERO
 var _stop := Vector3.ZERO
+## 步幅（米）。脚步间隔 = 步幅 / 速度 —— 滑入 2.05 m / 1.8 s ≈ 1.14 m/s
+## 时是 0.54 s 一步，接近真实步频；把 `slide_in_time` 调快，脚步也跟着密。
+## 需求 §8.2「随移动速度走节拍」的落地就是这个除法，不是固定间隔
+const STRIDE := 0.62
+
 var _force_variant := false
+## 当前移动速度（米/秒）。生成 / 离场时按「距离 ÷ 时长」算
+var _walk_speed := 0.0
+## 距下一步还差多少秒
+var _step_accum := 0.0
 var _guidance_on := false
 var _guidance_side := 0
 
@@ -62,10 +71,17 @@ func _ready() -> void:
 	set_process(false)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _actor == null or not is_instance_valid(_actor):
 		set_process(false)
 		_emit_guidance(false, 0)
+		return
+
+	# M31：脚步。**先于**「到位才引导」的判断 —— 患者在路上时没有引导，
+	# 但有脚步声；把它写进引导分支里，观众就只能听到到达之后的那一步
+	_tick_footsteps(delta)
+
+	if not _arrived:
 		return
 
 	var cam: Camera3D = get_viewport().get_camera_3d()
@@ -86,6 +102,21 @@ func _process(_delta: float) -> void:
 ## 这里保留方法壳，因为 `verify_m9` 与 HUD 的历史路径都按这个名字读。
 func is_head_on_screen(cam: Camera3D, head: Vector3) -> bool:
 	return ScreenProbe.is_on_screen(get_viewport(), cam, head, guidance_margin_ratio)
+
+
+## 脚步节拍。移动中按「步幅 / 速度」发 `patient_step`；一停下就清零 ——
+## 需求 §8.2「停下即停」靠的是这一句 `_step_accum = 0.0`，不是淡出。
+func _tick_footsteps(delta: float) -> void:
+	if _actor == null or not _actor.is_moving() or _walk_speed <= 0.001:
+		_step_accum = 0.0
+		return
+	var interval := STRIDE / _walk_speed
+	_step_accum += delta
+	# while 而不是 if：一帧 delta 超过一个间隔时（低帧率）要补发，
+	# 否则「卡了一下」之后脚步会整体后移半拍
+	while _step_accum >= interval:
+		_step_accum -= interval
+		EventBus.patient_step.emit()
 
 
 # ---------------------------------------------------------------- 生命周期
@@ -140,6 +171,9 @@ func _spawn() -> void:
 	_arrived = false
 	_leaving = false
 	_emit_guidance(false, 0)
+	_walk_speed = _entry.distance_to(_stop) / maxf(slide_in_time, 0.001)
+	_step_accum = 0.0
+	set_process(true)
 	a.slide_in(_entry, _stop, slide_in_time)
 
 	# 兜底轮换只用于「没有身份」的调试场景（debug_spawn / 直接跳步）：
@@ -163,8 +197,8 @@ func _pick_model_index() -> int:
 func _on_actor_arrived() -> void:
 	_arrived = true
 	_leaving = false
-	# 到位后开始盯「相机是否朝向窗口」
-	set_process(guidance_enabled)
+	# 到位后开始盯「相机是否朝向窗口」（脚步在 `_process` 里按 `is_moving()` 自行停）
+	set_process(true)
 	# 只在流程确实还在等患者时才推进 —— 复位打断滑入后，到位回调仍会来，
 	# 那时 current_step 已经不是 CALL_PATIENT 了，不能再推。
 	if Director.current_step == Director.Step.CALL:
@@ -176,8 +210,12 @@ func _begin_leave() -> void:
 		return
 	_leaving = true
 	_arrived = false
-	set_process(false)
 	_emit_guidance(false, 0)
+	# 离场也要有脚步声（需求 §8.2「移入、移出都响」）——
+	# 这里**不能** set_process(false)，否则滑出的 1.5 s 全程无声
+	_walk_speed = _stop.distance_to(_entry + exit_offset) / maxf(slide_out_time, 0.001)
+	_step_accum = 0.0
+	set_process(true)
 	_actor.slide_out(_entry + exit_offset, slide_out_time)
 
 

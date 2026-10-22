@@ -175,6 +175,7 @@ func lift() -> void:
 		return
 	state = State.LIFTED
 	_hold_lock(true)
+	EventBus.paper_lifted.emit()
 	_fly(_lift_xf(), lift_time, 0.0)
 	EventBus.toast.emit("清单举到眼前 · 再按 F 或 ESC 放下")
 
@@ -193,6 +194,7 @@ func lower(submit: bool) -> void:
 	_hold_lock(false)
 	_lowering = true
 	_fly(_desk_xf(), lower_time, 0.0, func() -> void:
+		EventBus.paper_placed.emit()
 		_lowering = false
 		if _collapse_pending:
 			_collapse_pending = false
@@ -218,6 +220,8 @@ func _to_desk() -> void:
 		return
 	state = State.DESK
 	visible = true
+	# M31：文件里是「唰 + 嗒」两段，嗒落在 0.415 s —— 与 move_time 0.42 s 对齐
+	EventBus.paper_flying.emit()
 	_fly(_desk_xf(), move_time, FLIGHT_ARC)
 
 
@@ -287,7 +291,8 @@ func _place_on_sill() -> void:
 	start.origin += Vector3(0.0, 0.10, -0.16)
 	global_transform = start
 	_sync_hit()
-	_fly(_sill_xf(), place_time, 0.0)
+	_fly(_sill_xf(), place_time, 0.0, func() -> void:
+		EventBus.paper_placed.emit())
 
 
 ## 拦截：清单飞回患者手中（需求 §3.2-2）。
@@ -306,6 +311,8 @@ func _on_step_branched(branch: StringName) -> void:
 	var target := _desk_xf()
 	target.origin = _sill_pos + Vector3(0.0, 0.04, RETURN_DEPTH)
 	_fly(target, RETURN_TIME, 0.0, func() -> void:
+		# 需求 §8.2：返还清单复用「落窗台」音
+		EventBus.paper_placed.emit()
 		visible = false)
 
 

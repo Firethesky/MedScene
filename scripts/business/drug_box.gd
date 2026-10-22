@@ -127,6 +127,9 @@ func _take() -> void:
 	if _taken or _returning:
 		return
 	_taken = true
+	# M31：拿起的瞬间响一次，**拿对拿错同一份资源**（需求 §8.2）。
+	# 信号不带「是不是形似药」—— 接收端没有这个信息，想区分也做不到
+	EventBus.drug_picked.emit()
 	# 退出交互不只是 enabled=false —— 还要移出交互层，
 	# 否则射线仍会命中它并弹出「现在不需要取药」的提示
 	enabled = false

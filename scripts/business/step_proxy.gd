@@ -10,6 +10,10 @@ extends Interactable
 ## 为什么不是每个物件一个脚本：8 个动作里有 5 个只是「提交一个动作名」。
 ## 写成 5 个文件只会让「这一步到底做什么」散落在五处；表放在 station.gd 里，一眼看完。
 
+## 按下（无论 Director 是否接受）。M31 用它出「咔哒」——
+## 按键音属于「手指按下去」这个动作，不属于「广播开始」，所以发射点在 request 之前。
+signal pressed
+
 ## step:int -> StringName，交给 Director.request() 的动作名
 var actions: Dictionary = {}
 ## step:int -> String，HUD 上「按 F · xxx」的后半句
@@ -75,6 +79,8 @@ func get_prompt() -> String:
 func _on_interact() -> void:
 	var step: int = int(Director.current_step)
 	if actions.has(step):
+		# 先发声再裁决：按下的那一下已经发生了，被守卫拒掉也不该「没响」
+		pressed.emit()
 		Director.request(actions[step])
 
 

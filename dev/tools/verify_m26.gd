@@ -237,7 +237,9 @@ func _check_counsel() -> void:
 func _check_audio() -> void:
 	print("\n[音效] 两种非语义电子音可区分")
 	var ids: Array = _audio.call("cue_ids")
-	_expect(ids.size() == 6, "音效共 6 条（4 步进 + 2 喇叭）", str(ids.size()))
+	# M31 扩到 13 条，所以这里不再钉死数量 —— 判据改成「喇叭两条必须在，
+	# 且 cue 表与音频目录一一对应」（数量的一致性在下面按目录比）
+	_expect(ids.size() >= 6, "音效至少 6 条（M31 起 13）", str(ids.size()))
 	_expect((_audio.call("missing_streams") as Array).is_empty(), "全部音效可加载",
 		str(_audio.call("missing_streams")))
 
@@ -285,11 +287,16 @@ func _check_no_voice() -> void:
 		if f.ends_with(".wav"):
 			wavs.append(f)
 	wavs.sort()
-	_expect(wavs.size() == 6, "音频目录只有 6 个 wav", str(wavs))
+	# 目录里的 wav 必须与 cue 表**一一对应**：多了说明有人塞了素材没用上，
+	# 少了说明表里写了但文件没生成。两个方向都要查
+	var cue_set := {}
+	for cue: StringName in _audio.call("cue_ids"):
+		cue_set[String(cue)] = true
+	_expect(wavs.size() == cue_set.size(), "音频目录的 wav 数与 cue 表一致",
+		"%d / %d" % [wavs.size(), cue_set.size()])
 	var extra := 0
 	for w in wavs:
-		var cue := w.replace(".wav", "")
-		if not ["call", "beep", "place", "deliver", "counsel", "intercept"].has(cue):
+		if not cue_set.has(w.replace(".wav", "")):
 			extra += 1
 	_expect(extra == 0, "没有计划外的音频素材", "%d 个" % extra)
 

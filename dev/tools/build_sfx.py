@@ -30,6 +30,7 @@
 
 import math
 import os
+import random
 import struct
 import wave
 
@@ -51,6 +52,16 @@ SPECS = {
     # M26：喇叭的两种非语义电子音。劝离必须与普通广播可区分（需求 §6.2 / §8.3）
     "counsel":   {"peak_dbfs": -18.0, "max_ms": 500},
     "intercept": {"peak_dbfs": -17.0, "max_ms": 400},
+    # M31：物件音（脚步 / 纸 / 按键 / 药盒 / 纸袋）。
+    # 这五条是「拟物」而不是「提示」，所以峰值再低一档（−20…−24 dBFS）：
+    # 它们每轮出现多次，比提示音更容易烦人（需求 §8.3「不得掩盖讲解」）。
+    "step":          {"peak_dbfs": -22.0, "max_ms": 200},
+    "paper_place":   {"peak_dbfs": -22.0, "max_ms": 200},
+    "paper_fly":     {"peak_dbfs": -20.0, "max_ms": 600},
+    "paper_lift":    {"peak_dbfs": -22.0, "max_ms": 300},
+    "speaker_click": {"peak_dbfs": -20.0, "max_ms": 120},
+    "pick":          {"peak_dbfs": -20.0, "max_ms": 200},
+    "pack":          {"peak_dbfs": -21.0, "max_ms": 600},
 }
 
 
@@ -100,6 +111,46 @@ def mix_into(dst, src, offset):
         j = offset + i
         if 0 <= j < len(dst):
             dst[j] += v
+
+
+def lowpass(buf, cutoff):
+    """一阶 RC 低通。与 highpass 配对使用就是粗糙的带通 ——
+    脚步、纸张、纸袋这几条要的是「噪声的质感」，不需要陡峭的分频。"""
+    dt = 1.0 / SR
+    rc = 1.0 / (2.0 * math.pi * cutoff)
+    alpha = dt / (rc + dt)
+    out = [0.0] * len(buf)
+    prev = 0.0
+    for i, x in enumerate(buf):
+        prev = prev + alpha * (x - prev)
+        out[i] = prev
+    return out
+
+
+def bandpass(buf, lo, hi):
+    return lowpass(highpass(buf, lo), hi)
+
+
+def noise(n, seed):
+    """确定性白噪声。**必须带种子**：每次生成的 wav 要逐字节一致，
+    否则「重新生成素材」会让验收里的峰值/时长断言随机漂移。"""
+    rnd = random.Random(seed)
+    return [rnd.uniform(-1.0, 1.0) for _ in range(n)]
+
+
+def bumps(n, centers_ms, width_ms):
+    """多个高斯鼓包叠成的包络。纸袋窸窣、纸张翻动都是「几下不规则的沙沙」，
+    单一指数衰减听起来像「一声」，不是「一串」。"""
+    out = [0.0] * n
+    for c in centers_ms:
+        w = max(1.0, ms(width_ms))
+        for i in range(n):
+            d = (1000.0 * i / SR - c) / w
+            out[i] += math.exp(-d * d)
+    peak = max(out) if out else 0.0
+    if peak > 0:
+        out = [v / peak for v in out]
+    return out
 
 
 def highpass(buf, cutoff):
@@ -225,6 +276,128 @@ def build_intercept():
     return buf
 
 
+def build_step():
+    """脚步：一声闷响 + 一小段鞋底摩擦噪声。
+
+    刻意不做 200 Hz 以下的「体积」：一是方案要求无低频，二是**脚步每轮要响十几次**，
+    低频会积成一片嗡嗡声，把讲解盖掉。辨识度靠 220 Hz 的短促衰减 + 中频噪声。
+    """
+    n = ms(140)
+    buf = [0.0] * n
+    body = tone(220.0, 120.0, attack_ms=2.0, decay_power=4.0,
+                partials=((1, 1.0), (2, 0.35)))
+    mix_into(buf, body, 0)
+    scuff = [v * e for v, e in zip(noise(n, 3101), envelope(n, 2.0, 3.2))]
+    scuff = bandpass(scuff, 600.0, 2600.0)
+    for i in range(n):
+        buf[i] += scuff[i] * 0.55
+    return buf
+
+
+def build_paper_place():
+    """纸张落台：一小段高频噪声的硬衰减。
+
+    比 `place`（药盒落位，400/800/1200 Hz 三个分音）更「干」——
+    纸没有体积，只有边缘的高频摩擦。两者靠频谱重心区分，不靠音量。
+    """
+    n = ms(110)
+    buf = [0.0] * n
+    crack = [v * e for v, e in zip(noise(n, 3202), envelope(n, 1.5, 5.0))]
+    crack = bandpass(crack, 1400.0, 5200.0)
+    for i in range(n):
+        buf[i] += crack[i]
+    # 一点点 900 Hz 的「碰到底」的实感
+    mix_into(buf, tone(900.0, 60.0, attack_ms=1.0, decay_power=6.0), 0)
+    return buf
+
+
+def build_paper_fly():
+    """清单飞向桌面：0.30 s 的「唰」+ 0.36 s 的「嗒」。
+
+    两段合在一个文件里，因为**它们属于同一次位移**（`RxPaper.move_time` 0.42 s）。
+    拆成两条 cue 会多一次事件与一次调度，而这里没有「只响唰不响嗒」的场合。
+    """
+    total = ms(500)
+    buf = [0.0] * total
+    # 唰：噪声的「鼓起」包络（attack 长、衰减慢），带通 700–3200
+    whoosh_n = ms(300)
+    env = [0.0] * whoosh_n
+    for i in range(whoosh_n):
+        t = i / max(1, whoosh_n - 1)
+        env[i] = (t ** 0.6) * ((1.0 - t) ** 1.6)
+    w = [v * e for v, e in zip(noise(whoosh_n, 3303), env)]
+    w = bandpass(w, 700.0, 3200.0)
+    mix_into(buf, w, 0)
+    # 嗒：落桌
+    tap_n = ms(90)
+    tap = [v * e for v, e in zip(noise(tap_n, 3304), envelope(tap_n, 1.5, 5.0))]
+    tap = bandpass(tap, 1200.0, 4800.0)
+    # 嗒落在 0.415 s：`RxPaper.move_time` 是 0.42 s，纸碰到桌面与声音必须同时
+    mix_into(buf, tap, ms(415))
+    mix_into(buf, tone(820.0, 70.0, attack_ms=1.0, decay_power=6.0), ms(415))
+    return buf
+
+
+def build_paper_lift():
+    """拿起清单：两下纸张翻动（0 ms / 70 ms），带通 1.5–5 kHz。"""
+    n = ms(200)
+    buf = [0.0] * n
+    for offset_ms in (0, 70):
+        part_n = ms(90)
+        part = [v * e for v, e in zip(noise(part_n, 3405 + offset_ms),
+                                     envelope(part_n, 3.0, 3.5))]
+        part = bandpass(part, 1500.0, 5000.0)
+        mix_into(buf, part, ms(offset_ms))
+    return buf
+
+
+def build_speaker_click():
+    """喇叭按键：一声「咔哒」= 两个极短的脉冲（3 ms 噪声 + 5 ms 高频音）。
+
+    与广播音（`counsel`，880/659 Hz 长音）在时长上就差两个数量级 ——
+    「按下去」与「广播开始」必须一听就分开。
+    """
+    n = ms(60)
+    buf = [0.0] * n
+    for offset_ms, freq in ((0, 2400.0), (12, 1800.0)):
+        click_n = ms(6)
+        c = [v * e for v, e in zip(noise(click_n, 3506 + offset_ms),
+                                   envelope(click_n, 0.5, 4.0))]
+        c = bandpass(c, 1800.0, 7000.0)
+        mix_into(buf, c, ms(offset_ms))
+        mix_into(buf, tone(freq, 6.0, attack_ms=0.5, decay_power=5.0), ms(offset_ms))
+    return buf
+
+
+def build_pick():
+    """拿起药盒：纸盒离柜的短促「嗒 + 摩擦」。
+
+    与 `place`（落位）同源但更短、更闷 —— 取是「抬起」，落是「放下」，
+    两者在同一轮里会先后出现，靠音高区分（620 Hz vs 400/800/1200）。
+    """
+    n = ms(150)
+    buf = [0.0] * n
+    mix_into(buf, tone(620.0, 90.0, attack_ms=2.0, decay_power=4.5,
+                       partials=((1, 1.0), (2, 0.3))), 0)
+    rub_n = ms(120)
+    rub = [v * e for v, e in zip(noise(rub_n, 3607), envelope(rub_n, 6.0, 2.8))]
+    rub = bandpass(rub, 900.0, 3000.0)
+    mix_into(buf, rub, ms(20))
+    return buf
+
+
+def build_pack():
+    """打包：纸袋窸窣。0.42 s 的不规则噪声串（5 个鼓包），带通 1.5–6 kHz。
+
+    用鼓包而不是单一包络：纸袋是「揉几下」，单包络听起来像「一声长嘶」。
+    """
+    n = ms(430)
+    env = bumps(n, (10, 90, 175, 265, 350), 55.0)
+    buf = [v * e for v, e in zip(noise(n, 3708), env)]
+    buf = bandpass(buf, 1500.0, 6000.0)
+    return buf
+
+
 BUILDERS = {
     "call": build_call,
     "beep": build_beep,
@@ -232,11 +405,20 @@ BUILDERS = {
     "deliver": build_deliver,
     "counsel": build_counsel,
     "intercept": build_intercept,
+    "step": build_step,
+    "paper_place": build_paper_place,
+    "paper_fly": build_paper_fly,
+    "paper_lift": build_paper_lift,
+    "speaker_click": build_speaker_click,
+    "pick": build_pick,
+    "pack": build_pack,
 }
 
 ## 生成顺序。用列表而不是 `BUILDERS.keys()` 的隐式顺序：
 ## 输出表格要稳定，且「先四个旧的、后两个新的」能让人一眼看出本轮加了什么
-ORDER = ("call", "beep", "place", "deliver", "counsel", "intercept")
+ORDER = ("call", "beep", "place", "deliver", "counsel", "intercept",
+         "step", "paper_place", "paper_fly", "paper_lift", "speaker_click",
+         "pick", "pack")
 
 
 # --------------------------------------------------------------------- 校验

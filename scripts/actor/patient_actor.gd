@@ -100,20 +100,26 @@ static func model_count() -> int:
 func slide_in(from: Vector3, to: Vector3, duration: float) -> void:
 	_kill_tween()
 	global_position = from
-	var tw := create_tween()
-	tw.tween_property(self, "global_position", to, maxf(duration, 0.001)) \
+	# **必须存进 `_tween`**：M9 的第一版用的是局部变量 `tw`，于是 `is_moving()`
+	# 永远返回 false —— 它读的是 `_tween`。这个缺陷一直没暴露，因为在此之前
+	# 没有人问过「他在不在走」；M31 的脚步节拍是第一个消费者
+	_tween = create_tween()
+	_tween.tween_property(self, "global_position", to, maxf(duration, 0.001)) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.finished.connect(func() -> void: arrived.emit())
+	_tween.finished.connect(func() -> void:
+		_tween = null
+		arrived.emit())
 
 
 ## 世界空间滑出。结束后自己 queue_free —— 移除由演员负责，
 ## 调度器不需要记「还要不要删」这件事。
 func slide_out(to: Vector3, duration: float) -> void:
 	_kill_tween()
-	var tw := create_tween()
-	tw.tween_property(self, "global_position", to, maxf(duration, 0.001)) \
+	_tween = create_tween()
+	_tween.tween_property(self, "global_position", to, maxf(duration, 0.001)) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.finished.connect(func() -> void:
+	_tween.finished.connect(func() -> void:
+		_tween = null
 		departed.emit()
 		queue_free())
 

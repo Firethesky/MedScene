@@ -14,29 +14,61 @@
 
 ## 1. 一句话
 
-四个步骤级提示音，一张「信号 → 音效」映射表，一个 F4 静音开关。
-音色全部程序化合成，参数（时长 / 峰值 / 低频）由脚本生成时保证、由验收脚本回读复核。
+**13 条**音效（4 条步骤提示 + 2 条喇叭 + 7 条物件音），一张「信号 → 音效」映射表，
+一个 F4 静音开关。音色全部程序化合成，参数（时长 / 峰值 / 低频）由脚本生成时保证、
+由验收脚本回读复核。
+
+> M31 的计数与方案不同：方案写「4 → 12 条」，但 §8.2 的 10 行里
+> 「返还清单」复用落窗台音、「取错药」不出声，实际新增文件是 7 个；
+> 再加上 M26 已落地的 `counsel` / `intercept`，总数是 **13**。
 
 ---
 
-## 2. 六个音效
+## 2. 十三个音效
+
+**步骤提示（4 条，M20）**
 
 | cue | 触发点 | 音色 | 时长 | 峰值 |
 |---|---|---|---|---|
-| `call` | 进入 `CALL_PATIENT` | 880 Hz 两声短促电子提示 | 250 ms | −18 dBFS |
+| `call` | 进入 `CALL` | 880 Hz 两声短促电子提示 | 250 ms | −18 dBFS |
 | `beep` | 显示器切到 `prescription` / `checkout` | 1320 Hz 单声「嘀」 | 140 ms | −16 dBFS |
 | `place` | `drug_placed`（`place_time` 结束） | 400/800/1200 Hz 轻「嗒」 | 45 ms | −20 dBFS |
 | `deliver` | `drug_delivered`（`deliver_time` 结束） | C5–E5–G5 柔和上行三音 | 360 ms | −18 dBFS |
+
+**喇叭（2 条，M26）**
+
+| cue | 触发点 | 音色 | 时长 | 峰值 |
+|---|---|---|---|---|
 | `counsel` | `counsel_requested`（交付步点喇叭） | A5 → E5 下行两音（广播） | 380 ms | −18 dBFS |
 | `intercept` | `step_branched(intercept)`（核对不符点喇叭） | 1560 Hz 高频三连（劝离） | 330 ms | −17 dBFS |
 
-需求 §7 的三条约束落成硬指标：**峰值 ≤ −16 dBFS、时长 ≤ 0.6 s、无低频成分**。
+**物件音（7 条，M31）**
 
-**M26 的两条喇叭音必须一听就分开**（需求 §6.2「劝离音必须与普通广播音区分」）：
-广播是**下行**两音（叮—咚，语气平），劝离是**高频三连**（急）。
-判据不靠听：`verify_m26` 量过零率（窄带信号里与频谱重心成正比），
-实测劝离约是广播的 2 倍；时长也差 50 ms。两条都 ≤ 600 ms，
-**这个长度装不下一句可辨识的人声台词** —— 这也是「无 TTS」的结构判据（§8）。
+| cue | 触发点 | 音色 | 时长 | 峰值 |
+|---|---|---|---|---|
+| `step` | `patient_step`（按步幅/速度出拍） | 220 Hz 闷响 + 中频摩擦噪声 | 140 ms | −22 dBFS |
+| `paper_place` | `paper_placed`（落窗台 / 落桌 / 返还） | 1.4–5.2 kHz 高频噪声硬衰减 | 110 ms | −22 dBFS |
+| `paper_fly` | `paper_flying`（纸飞向桌面） | 0–0.30 s「唰」+ 0.415 s「嗒」 | 500 ms | −20 dBFS |
+| `paper_lift` | `paper_lifted`（举起细看） | 两下纸张翻动（0 / 70 ms） | 200 ms | −22 dBFS |
+| `speaker_click` | `speaker_pressed`（按下喇叭） | 两个极短脉冲（2400/1800 Hz） | 60 ms | −20 dBFS |
+| `pick` | `drug_picked`（拿起药盒） | 620 Hz 短音 + 纸盒摩擦 | 150 ms | −20 dBFS |
+| `pack` | `pack_started`（袋口张开） | 5 个鼓包的噪声串（纸袋窸窣） | 430 ms | −21 dBFS |
+
+需求 §8.3 的三条约束落成硬指标：**峰值 ≤ −16 dBFS、时长 ≤ 0.6 s、无低频成分**。
+物件音比提示音再低一档（−20…−22 dBFS）：它们每轮出现十几次，比提示音更容易烦人。
+
+### 2.0 M31 的三条设计约束
+
+1. **拿对拿错同音**（需求 §8.2）。`EventBus.drug_picked` **没有参数**、
+   `AudioCue._on_drug_picked()` 也没有参数 —— 接收端拿不到「对不对」，
+   想区分也做不到。`verify_m31` 断言信号参数个数为 0，并让真药与形似药各取一盒，
+   确认播的是同一个 `AudioStream` 实例。
+2. **取错药不出声**。cue 表里没有 `wrong` / `decoy` / `error` 之类的 id，
+   `verify_m31` 按名字扫一遍表 —— 加一条「取错提示音」会当场红。
+3. **脚步是唯一有状态的一条**。它不是「事件 → 播一次」，而是「速度 → 节拍」：
+   `interval = 步幅 / 速度`，步幅 0.62 m、滑入 1.14 m/s → 0.54 s 一步。
+   移动中按 `_step_accum` 累计发 `patient_step`，一停下就清零（需求「停下即停」）——
+   不是淡出，是立刻停。
 
 ### 2.1 为什么叫号是「同音重复」而不是上行两音
 
@@ -74,11 +106,22 @@ DESIGN_V2 §M20 的 T20.1 写的是「CC0 音效筛选（4 条）+ 许可证登�
 ## 4. 接线
 
 ```
-Director.step_changed ──────────→ call     （step == CALL_PATIENT）
-Director 发 screen_content_changed → beep  （prescription / checkout）
-Station  _arrange_on_scan_area ──→ drug_placed  → place
-Station  _deliver ──────────────→ drug_delivered → deliver
+Director.step_changed ─────────────→ call     （step == CALL）
+Director 发 screen_content_changed → beep     （prescription / checkout）
+Station  _arrange_on_scan_area ────→ drug_placed    → place
+Station  _deliver ─────────────────→ drug_delivered → deliver
+Director step_branched(intercept) ─→ intercept
+Director counsel_requested ────────→ counsel
+PatientStage 步幅/速度节拍 ────────→ patient_step   → step
+DrugBox._take() ───────────────────→ drug_picked    → pick   （真药/形似药同一份）
+RxPaper 落台 / 飞桌 / 举起 ────────→ paper_placed / paper_flying / paper_lifted
+Station 喇叭代理 pressed ──────────→ speaker_pressed → speaker_click
+Station pack_started ──────────────→ pack
 ```
+
+M31 的六个新信号同样遵守「谁拥有这个物件，谁发信号」：
+`StepProxy` 只发「有人按了」（`pressed`），把「这是喇叭」留在 `Station` 里；
+`DrugBox` 只发「拿起了一盒」，不告诉任何人这盒对不对。
 
 两个新信号（`drug_placed` / `drug_delivered`）由 M20 加进 `EventBus`，
 由 `Station` 在**动作真正完成的那一刻**发射：
@@ -144,7 +187,7 @@ Master
 
 ---
 
-## 8. 验收（69 项）
+## 8. 验收（M20 70 项 + M26 51 项 + M31 43 项）
 
 ```bash
 GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
@@ -167,7 +210,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 ---
 
-## 9. 四个坑
+## 9. 七个坑
 
 ### 9.1 Godot 4.7 默认把 WAV 压成 QOA
 
@@ -209,6 +252,31 @@ M1 踩过这个坑：`InputMap.add_action()` 只改内存，进程退出就丢�
 教训：**验收脚本的断言条数要能对账**。方案预估 12 项、实际 69 项这种差距是正常的；
 但「源码里写了 N 条、输出里只有 M 条」是 bug。以后写带 `await` 的检查函数，
 调用处一律 `await`，并在收尾时核对总数。
+
+---
+
+### 9.5 `is_moving()` 一直是 false（M31 发现）
+
+`PatientActor.slide_in()` 里写的是 `var tw := create_tween()`，而 `is_moving()` 读的是
+字段 `_tween` —— 于是它从 M9 起就一直返回 false。这个缺陷两年（两轮）没暴露，
+因为**没有人问过「他在不在走」**；M31 的脚步节拍是第一个消费者。
+修法是把 tween 存进 `_tween`，并在 `finished` 里置 null。
+
+教训：状态字段与方法读的必须是同一个变量。写成局部变量时，方法不会报错，
+只会一直返回「没在动」—— 而「没在动」在多数场景下是个合法的答案。
+
+### 9.6 验收里直接 `execute()` 会被 `required_step` 挡掉
+
+药盒只在取药步可用。`verify_m31` 第一版在待机步直接 `execute()`，取药音一次都没响，
+断言写的是「两次取药都响（0）」。修法是先 `jump_to(PICK)` 再按 ——
+**门禁是设计，不是障碍**，验收要按真实时序来。
+
+### 9.7 `enter_review()` 静默失败
+
+它要求 `_last_record != null`，而记录是在「回到待机」那一刻定格的。
+`loop_delay` 还是默认 3.0 时，交付后 0.2 s 就调 `enter_review()`，
+复盘页不会开、也不报错，接着「复盘阶段零触发」的断言反而会红。
+修法：把 `loop_delay` 压到 0.05 再等 0.35 s。
 
 ---
 

@@ -118,6 +118,9 @@ func _build_proxies() -> void:
 		Vector3(0.20, 0.18, 0.20), _speaker_mat, "喇叭",
 		{Director.Step.VERIFY_ID: &"intercept", Director.Step.DELIVER: &"counsel"},
 		{Director.Step.VERIFY_ID: "劝离患者", Director.Step.DELIVER: "告知用法"})
+	# M31：按键音由「拥有喇叭的模块」转发 —— StepProxy 不认识喇叭，
+	# 它只知道「有人按了」；把「这是喇叭」这件事留在 Station 里
+	_speaker_proxy.pressed.connect(func() -> void: EventBus.speaker_pressed.emit())
 
 	# 纸质清单（M24）：三态与命中代理都由 `_build_paper()` 建好。
 	# 不是「步骤 → 动作」的一对一映射（见 rx_paper_hit.gd 的说明）。
