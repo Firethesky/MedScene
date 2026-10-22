@@ -100,6 +100,20 @@ const PATIENT_STOP_X := 0.25
 const PATIENT_STOP_Z := -2.55
 const PATIENT_ENTRY_X := 2.30
 
+## 显示器（M28）：位置与朝向。
+##
+## 需求 §7.1 三条：略向右移（仍偏左）、屏幕法线指向药师视点、修面片错位。
+## 视点在 `(0, 1.20, 0.25)`，屏幕中心在 `(−0.65, 1.145, −0.72)`：
+## 水平夹角 `atan2(0.65, 0.97) ≈ 34°`，仰角 `atan2(0.055, 1.169) ≈ 2.7°`。
+##
+## 俯角从 V2 的 −8° 改到 −3°：−8° 是「显示器略低于视线」的观感选择，
+## 而 V3 要求法线指向视点 —— 保持 −8° 会让法线比视线高 5.3°，
+## 正好卡在验收判据「法线与视线夹角 < 5°」之外。
+const MON_X := -0.65
+const MON_Z := -0.72
+const MON_YAW := 34.0
+const MON_PITCH := -3.0
+
 
 var _mat_cache: Dictionary = {}
 
@@ -467,19 +481,22 @@ func _build_equipment(root: Node3D) -> void:
 	var accent := _mat("accent", Color(0.12, 0.46, 0.52), 0.55, false, Color(0.08, 0.38, 0.44))
 	var tray_m := _mat("tray", Color(0.26, 0.29, 0.33), 0.7)
 
-	# --- 显示器（左后）---
-	var mon_x := -0.80
-	var mon_z := -0.72
-	_box(eq, "MonitorBase", Vector3(0.26, 0.03, 0.18),
-		Vector3(mon_x, DESK_TOP + 0.015, mon_z), dev_m)
-	_box(eq, "MonitorStand", Vector3(0.05, 0.15, 0.05),
-		Vector3(mon_x, DESK_TOP + 0.09, mon_z), dev_m)
+	# --- 显示器（左后 · M28 转正对玩家）---
+	# 整块显示器绕 Y 轴转 +34°：法线指向 `CameraAnchor`。
+	# 位置右移 0.80 → 0.65（需求 §7.1「略向右移，仍偏左」）。
+	# 局部偏移统一由 `_mon_offset()` 旋转，避免「面板转了、底座没转」这种半成品。
+	var base := _box(eq, "MonitorBase", Vector3(0.26, 0.03, 0.18),
+		_mon_offset(Vector3(0.0, 0.015, 0.0)), dev_m)
+	base.rotation_degrees = Vector3(0.0, MON_YAW, 0.0)
+	var stand := _box(eq, "MonitorStand", Vector3(0.05, 0.15, 0.05),
+		_mon_offset(Vector3(0.0, 0.09, 0.0)), dev_m)
+	stand.rotation_degrees = Vector3(0.0, MON_YAW, 0.0)
 	var panel := _box(eq, "MonitorPanel", Vector3(0.56, 0.33, 0.03),
-		Vector3(mon_x, DESK_TOP + 0.365, mon_z), dev_m)
-	panel.rotation_degrees = Vector3(-8, 0, 0)
+		_mon_offset(Vector3(0.0, 0.365, 0.0)), dev_m)
+	panel.rotation_degrees = Vector3(MON_PITCH, MON_YAW, 0)
 	var scr := _box(eq, "MonitorScreen", Vector3(0.52, 0.29, 0.004),
-		Vector3(mon_x, DESK_TOP + 0.365, mon_z + 0.017), screen_m, false)
-	scr.rotation_degrees = Vector3(-8, 0, 0)
+		_mon_offset(Vector3(0.0, 0.365, 0.017)), screen_m, false)
+	scr.rotation_degrees = Vector3(MON_PITCH, MON_YAW, 0)
 
 	# --- 叫号面板（左前）---
 	var call_x := -0.80
@@ -530,22 +547,34 @@ func _build_equipment(root: Node3D) -> void:
 	_box(eq, "DeliveryZone", Vector3(0.36, 0.006, 0.22),
 		Vector3(0.25, SILL_TOP + 0.003, -1.20), accent, false)
 
-	# --- 显示器内容（M6 · T6.5）---
-	# 面片贴在 MonitorScreen 前 1.5 mm 处：太近会 z-fighting，太远会看出「悬浮」。
-	# 角度与 MonitorScreen 一致（-8°），否则画面会歪。
+	# --- 显示器内容（M6 · T6.5；M28 改为运行时贴合）---
+	# **不再写坐标**：面片在 `monitor_display.gd` 的 `_ready()` 里贴到 MonitorScreen
+	# 的正面（读 BoxMesh 半深 + 1.5 mm 间隙，并继承外壳的旋转）。
+	# 写死一个 z 偏移的做法在 M28 之前就是这样，改一次外壳角度就会错位 ——
+	# 而「面片歪着 / 浮在外面」正是本轮要修的缺陷。
 	var disp_packed: PackedScene = load("res://scenes/monitor_display.tscn")
 	if disp_packed == null:
 		push_error("[build] 无法加载 monitor_display.tscn")
 		return
 	var disp: Node3D = disp_packed.instantiate() as Node3D
 	disp.name = "MonitorDisplay"
-	disp.position = Vector3(mon_x, DESK_TOP + 0.365, mon_z + 0.0215)
-	disp.rotation_degrees = Vector3(-8, 0, 0)
 	eq.add_child(disp)
 
 
-# ---------------------------------------------------------------- 台面道具（M11）
+## 把显示器的局部偏移（相对底座中心、台面高度）按偏航角转到世界坐标。
+##
+## 手写旋转而不是插一个 `Node3D` 父节点：显示器现在是 `Equipment` 的平铺子节点，
+## 6 个既有验收脚本按 `Main/Equipment/MonitorDisplay` 取它 ——
+## 插一层父节点会把这些路径全部改掉，而本轮要改的是「朝向」，不是节点树。
+func _mon_offset(local: Vector3) -> Vector3:
+	var a := deg_to_rad(MON_YAW)
+	return Vector3(
+		MON_X + local.x * cos(a) + local.z * sin(a),
+		DESK_TOP + local.y,
+		MON_Z - local.x * sin(a) + local.z * cos(a))
 
+
+# ---------------------------------------------------------------- 台面道具（M11）
 ## T11.2 的「台面密度」。
 ##
 ## 3.2 m 宽的台面原来只有 5 件设备，第一人称俯视时像一张模型展示台。
@@ -627,7 +656,7 @@ func _build_anchors(root: Node3D) -> void:
 		"PatientEntry": Vector3(PATIENT_ENTRY_X, 0, PATIENT_STOP_Z),
 		"PatientStop": Vector3(PATIENT_STOP_X, 0, PATIENT_STOP_Z),
 		"CallPanel": Vector3(-0.80, DESK_TOP + 0.08, -0.28),
-		"Monitor": Vector3(-0.80, DESK_TOP + 0.36, -0.70),
+		"Monitor": Vector3(MON_X, DESK_TOP + 0.36, MON_Z),
 		"DrugStaging": Vector3(0.30, DESK_TOP + 0.02, -0.30),
 		# 纸质清单的桌面落点（M24）：桌面正前方中央，台面上方 2 mm（避免与台面 z-fighting）
 		"PaperDesk": Vector3(0.0, DESK_TOP + 0.002, -0.30),

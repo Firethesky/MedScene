@@ -232,7 +232,7 @@ func _check_round_trip(tag: String) -> void:
 	await _press_f()
 	await _wait_step(STEP_DELIVER, 6000)
 	_expect(_step() == STEP_DELIVER, "F · 扫描出库（三段动画后）→ 8 交付", _step_name())
-	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
+	_expect(_screen_status().contains("发药完成"), "屏幕切到「发药完成」", _screen_status())
 
 	# 8 交付 → 延迟 → 回到第 1 步
 	await physics_frame
@@ -384,12 +384,16 @@ func _has_patient() -> bool:
 	return _stage.call("get_current_actor") != null
 
 
+## 屏幕当前文字（M28：8 态由步骤驱动，标题才是主状态行，
+## 只看 Patient / Status 会漏掉「发药完成」这类只出现在标题里的文案）
 func _screen_status() -> String:
 	if _mon_vp == null:
 		return ""
+	var tl: Label = _mon_vp.find_child("Title", true, false) as Label
 	var pl: Label = _mon_vp.find_child("Patient", true, false) as Label
 	var sl: Label = _mon_vp.find_child("Status", true, false) as Label
-	return "%s | %s" % [pl.text if pl != null else "", sl.text if sl != null else ""]
+	return "%s | %s | %s" % [tl.text if tl != null else "", pl.text if pl != null else "",
+		sl.text if sl != null else ""]
 
 
 ## 仍在柜中的药盒数。用 is_taken 而不是比较坐标：

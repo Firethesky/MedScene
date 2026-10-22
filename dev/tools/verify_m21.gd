@@ -237,7 +237,7 @@ func _count_meshes(n: Node, hit: Callable) -> void:
 func _check_static_signs() -> void:
 	print("[⑩] 静态标识")
 	var count: int = int(_signs.call("sign_count"))
-	_expect(count == 2, "空间内 2 个静态医学标识", str(count))
+	_expect(count == 3, "空间内 3 个静态医学标识（M28 增警示牌）", str(count))
 
 	# 非交互：标识子树里不能有 Area3D（Interactable 的基类）。
 	# 有的话它就会成为第 6 个可交互物，需求 §11-10 的「不构成新交互点」当场破
@@ -251,8 +251,12 @@ func _check_static_signs() -> void:
 	var texts: Array[String] = []
 	for id in (_signs.call("sign_ids") as Array):
 		texts.append(String(_signs.call("sign_text", String(id))))
-	_expect(texts.size() == 2 and not texts[0].is_empty() and not texts[1].is_empty(),
-		"两个标识都有文案", " / ".join(texts))
+	var empty := 0
+	for t: String in texts:
+		if t.is_empty():
+			empty += 1
+	_expect(texts.size() == count and empty == 0, "每个标识都有文案",
+		"%d 块 / 空 %d" % [texts.size(), empty])
 
 
 func _has_area(n: Node) -> bool:
@@ -298,8 +302,10 @@ func _check_identity_and_decoy() -> void:
 	# 实例化进 `call_panel_display.tscn` 后节点名是 `Viewport`
 	# （显示器也有一个叫 Viewport 的 SubViewport，靠 has_method 区分）
 	var call_screen: Node = null
+	# 判别用 `name_text()`（叫号面板专有）：M28 起显示器也有 `state_id()`，
+	# 只按 state_id 找会先命中显示器，读到的状态是 "rx" 而不是 "patient"
 	for n in _scene.find_children("*", "SubViewport", true, false):
-		if n.has_method("state_id"):
+		if n.has_method("name_text"):
 			call_screen = n
 			break
 	_expect(call_screen != null, "存在叫号面板 SubViewport")

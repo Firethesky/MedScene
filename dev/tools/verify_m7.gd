@@ -232,15 +232,35 @@ func _check_monitor() -> void:
 	if mon == null:
 		return
 	var rx: Resource = load(RX_PATH)
-	_hud.call("set_prescription_resource", rx)
 	var vp: Node = mon.get_node_or_null("Viewport")
 	if vp == null:
 		_fail += 1
 		print("  ✗ 缺少 Viewport")
 		return
+
+	# M28：屏幕的数据源是 `Director.prescription`（单一真相），
+	# 不再由 `prescription_updated` 直接喂内容 —— 所以这里换掉处方再跳到第 4 步。
+	var director: Node = root.get_node_or_null("Director")
+	director.call("set_prescription", rx)
+	director.call("jump_to", 3, "verify_m7")
+
+	var title: Label = vp.find_child("Title", true, false) as Label
+	_expect(title != null and title.text.contains("处方明细"), "屏幕切到处方明细",
+		title.text if title != null else "null")
+
+	var rows: Array = vp.call("body_rows")
+	_expect(rows.size() == 3, "屏幕列出三味药", str(rows.size()))
+	var joined := "\n".join(rows)
+	var hit := 0
+	for it: Dictionary in rx.call("to_items"):
+		if joined.contains(String(it.get("name", ""))) and joined.contains(String(it.get("spec", ""))):
+			hit += 1
+	_expect(hit == 3, "药名与规格都同步到屏幕", "%d / 3" % hit)
+
+	# 没叫号就没有身份：屏幕不该凭空显示姓名（M23 的「身份随复位清空」在屏幕侧的体现）
 	var patient: Label = vp.find_child("Patient", true, false) as Label
-	_expect(patient != null and patient.text == String(rx.get("patient_id")),
-		"屏幕显示患者编号", patient.text if patient != null else "null")
+	_expect(patient != null and patient.text.is_empty(), "无身份时不显示姓名",
+		patient.text if patient != null else "null")
 
 
 # -------------------------------------------------------------------- helpers

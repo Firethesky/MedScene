@@ -1798,7 +1798,7 @@ mesh = SubResource("BoxMesh_8ojta")
 [node name="Equipment" type="Node3D" parent="." unique_id=1553376853]
 
 [node name="MonitorBase" type="StaticBody3D" parent="Equipment" unique_id=979366780]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0.795, -0.72)
+transform = Transform3D(0.8290376, 0, 0.5591929, 0, 1, 0, -0.5591929, 0, 0.8290376, -0.65, 0.795, -0.72)
 
 [node name="Mesh" type="MeshInstance3D" parent="Equipment/MonitorBase" unique_id=1103444824]
 material_override = SubResource("StandardMaterial3D_kmcm6")
@@ -1808,7 +1808,7 @@ mesh = SubResource("BoxMesh_8jwmc")
 shape = SubResource("BoxShape3D_ybi5g")
 
 [node name="MonitorStand" type="StaticBody3D" parent="Equipment" unique_id=1797337796]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0.87, -0.72)
+transform = Transform3D(0.8290376, 0, 0.5591929, 0, 1, 0, -0.5591929, 0, 0.8290376, -0.65, 0.87, -0.72)
 
 [node name="Mesh" type="MeshInstance3D" parent="Equipment/MonitorStand" unique_id=2142772410]
 material_override = SubResource("StandardMaterial3D_kmcm6")
@@ -1818,7 +1818,7 @@ mesh = SubResource("BoxMesh_f4wrh")
 shape = SubResource("BoxShape3D_smy15")
 
 [node name="MonitorPanel" type="StaticBody3D" parent="Equipment" unique_id=1493565708]
-transform = Transform3D(1, 0, 0, 0, 0.99026805, 0.1391731, 0, -0.1391731, 0.99026805, -0.8, 1.145, -0.72)
+transform = Transform3D(0.8290376, -0.029263, 0.558426, 0, 0.9986295, 0.052336, -0.5591929, -0.043395, 0.827901, -0.65, 1.145, -0.72)
 
 [node name="Mesh" type="MeshInstance3D" parent="Equipment/MonitorPanel" unique_id=328947695]
 material_override = SubResource("StandardMaterial3D_kmcm6")
@@ -1828,7 +1828,7 @@ mesh = SubResource("BoxMesh_d51im")
 shape = SubResource("BoxShape3D_og54j")
 
 [node name="MonitorScreen" type="Node3D" parent="Equipment" unique_id=1845611301]
-transform = Transform3D(1, 0, 0, 0, 0.99026805, 0.1391731, 0, -0.1391731, 0.99026805, -0.8, 1.145, -0.703)
+transform = Transform3D(0.8290376, -0.029263, 0.558426, 0, 0.9986295, 0.052336, -0.5591929, -0.043395, 0.827901, -0.640494, 1.145, -0.705906)
 
 [node name="Mesh" type="MeshInstance3D" parent="Equipment/MonitorScreen" unique_id=767973413]
 material_override = SubResource("StandardMaterial3D_404go")
@@ -1913,7 +1913,6 @@ material_override = SubResource("StandardMaterial3D_avkep")
 mesh = SubResource("BoxMesh_b7yds")
 
 [node name="MonitorDisplay" type="Node3D" parent="Equipment" unique_id=288895885 instance=ExtResource("1_eb6dy")]
-transform = Transform3D(1, 0, 0, 0, 0.99026805, 0.1391731, 0, -0.1391731, 0.99026805, -0.8, 1.145, -0.6985)
 script = ExtResource("2_trceg")
 
 [node name="DeskProps" type="Node3D" parent="." unique_id=1563538034]
@@ -2063,7 +2062,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0.86, -0.28)
 gizmo_extents = 0.08
 
 [node name="Monitor" type="Marker3D" parent="Anchors" unique_id=150463690]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 1.14, -0.7)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 1.14, -0.72)
 gizmo_extents = 0.08
 
 [node name="DrugStaging" type="Marker3D" parent="Anchors" unique_id=330486737]

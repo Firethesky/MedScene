@@ -1,7 +1,7 @@
 extends Node3D
-## 静态医学标识（M18）
+## 静态医学标识（M18 · M28 增第三块）
 ##
-## 需求 §8：2 个静态贴附物（高警示药品标识 + 用药交代宣教栏），
+## 需求 §6.6 / §8：静态贴附物（高警示药品标识 + 用药交代宣教栏 + 右侧墙警示牌），
 ## **不得成为新的交互点、不得改变空间布局与锚点**。
 ## 所以这里只有 MeshInstance3D + Label3D，一个碰撞体都没有，
 ## 也不挂 `Interactable`（挂了就会被射线命中、按 F 弹 toast，等于多一个交互点）。
@@ -55,6 +55,35 @@ const SIGNS := [
 		"body_px": 0.0016,
 		"title_dy": 0.245,
 		"body_dy": -0.06,
+	},
+	# M28 新增：右侧墙的静态警示牌（需求 §6.6）。
+	#
+	# 位置镜像左墙的宣教栏：右墙内表面在 x = +3.0，面板中心取 +2.942（留 5.8 cm 缝，
+	# 与左墙同一手法 —— 那块墙面上有踢脚与灯槽，贴死会穿模）。
+	# 朝向 −90°：面板正面朝 −X，正对药师视点。
+	#
+	# 文案只一句（需求 §10-1「一句静态提示」），口径与窗口实际动作一致：
+	# 药师在窗口做的第一件事就是核对姓名与药名，这句话同时也是「为什么要有第 5 步」的提示。
+	# **纯装饰**：无碰撞、不进交互层、不可被射线命中（`verify_m28` 与 `verify_m18` 各有一条断言）。
+	{
+		"id": "safety_notice",
+		"pos": Vector3(2.942, 1.52, -0.60),
+		"rot_y": -90.0,
+		"size": Vector2(1.20, 0.54),
+		"bg": Color(0.12, 0.10, 0.08),
+		"fg": Color(0.95, 0.91, 0.82),
+		"title": "用药安全",
+		"body": "拿药前请核对姓名与药名",
+		# 3.08 m 处：标题 0.114 m → 26.0 px，正文 0.0864 m → 19.7 px。
+		# 正文字数 11 × 0.0864 = 0.95 m，面板 1.20 m 留 12.5 cm 边距。
+		# 第一版是 1.00 × 0.46 / 54 / 44（17.1 px），截图里 3 m 外仍偏小 ——
+		# 这块牌是「站在工位抬眼就能读到」，不是「凑近看」。
+		"title_size": 60,
+		"title_px": 0.0019,
+		"body_size": 48,
+		"body_px": 0.0018,
+		"title_dy": 0.120,
+		"body_dy": -0.090,
 	},
 ]
 
@@ -146,6 +175,17 @@ func sign_text(id: String) -> String:
 	var t: Label3D = n.get_node_or_null("Title") as Label3D
 	var b: Label3D = n.get_node_or_null("Body") as Label3D
 	return "%s\n%s" % [t.text if t != null else "", b.text if b != null else ""]
+
+
+## 某个标识的最小字高（米）。按 id 取，不要拿全局最小值去算某一块牌：
+## 三块牌的观看距离不同（药柜 1.76 m / 右墙 3.08 m），
+## 全局最小值属于最远的那块，套到近处的牌上会得出「12 px」这种假失败。
+func sign_glyph_min(id: String) -> float:
+	for row: Dictionary in SIGNS:
+		if String(row["id"]) == id:
+			return minf(float(row["title_size"]) * float(row["title_px"]),
+				float(row["body_size"]) * float(row["body_px"]))
+	return 0.0
 
 
 ## 最小字高（米）= font_size × pixel_size。验收断言「1080p 下可读」用它，

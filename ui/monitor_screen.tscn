@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://ui/monitor_screen.gd" id="1_mon"]
 
 [node name="MonitorScreen" type="SubViewport"]
-size = Vector2i(640, 360)
+size = Vector2i(768, 416)
 render_target_update_mode = 4
 script = ExtResource("1_mon")
 
@@ -34,34 +34,54 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 26
-theme_override_constants/margin_top = 22
-theme_override_constants/margin_right = 26
-theme_override_constants/margin_bottom = 22
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 18
 
 [node name="VBox" type="VBoxContainer" parent="Root/Pad"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 5
 
 [node name="Header" type="Label" parent="Root/Pad/VBox"]
 layout_mode = 2
 theme_type_variation = &"Caption"
+theme_override_font_sizes/font_size = 16
 text = "处方审核系统  RX-CHECK"
 
 [node name="Sep" type="HSeparator" parent="Root/Pad/VBox"]
 layout_mode = 2
 
-[node name="Patient" type="Label" parent="Root/Pad/VBox"]
+[node name="Title" type="Label" parent="Root/Pad/VBox"]
 layout_mode = 2
 theme_type_variation = &"H2"
+theme_override_font_sizes/font_size = 44
 text = "等待患者"
+
+[node name="Patient" type="Label" parent="Root/Pad/VBox"]
+layout_mode = 2
+theme_type_variation = &"Body"
+theme_override_font_sizes/font_size = 38
+text = ""
 
 [node name="Items" type="VBoxContainer" parent="Root/Pad/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
+
+[node name="Counsel" type="VBoxContainer" parent="Root/Pad/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 4
+
+[node name="Spacer" type="Control" parent="Root/Pad/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
 
 [node name="Status" type="Label" parent="Root/Pad/VBox"]
 layout_mode = 2
 theme_type_variation = &"Accent"
-text = "对准叫号面板，按 F 叫号"
+theme_override_font_sizes/font_size = 36
+text = "请叫号 · 对准叫号面板按 F"

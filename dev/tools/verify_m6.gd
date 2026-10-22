@@ -244,7 +244,7 @@ func _check_text_redline() -> void:
 # -------------------------------------------------------------------- 显示器
 
 func _check_monitor() -> void:
-	print("[显示器] T6.5 SubViewport → 3D 面片")
+	print("[显示器] 8 态由步骤驱动（M28 重写）")
 	_expect(_monitor != null, "主场景存在 MonitorDisplay")
 	if _monitor == null:
 		return
@@ -253,24 +253,35 @@ func _check_monitor() -> void:
 	_expect(vp != null, "存在 SubViewport")
 	if vp == null:
 		return
-	_expect(vp.size == Vector2i(640, 360), "视口尺寸 640×360", str(vp.size))
+	# M28 前置计算：屏幕只占约 163 px 高，视口必须 ≥ 768×416 才能保证正文 14 px
+	_expect(vp.size.x >= 768 and vp.size.y >= 416, "视口 ≥ 768×416", str(vp.size))
 	_expect(vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "视口持续更新")
 
-	var status: Label = _find_label_named(vp, "Status")
+	var title: Label = _find_label_named(vp, "Title")
 	var patient: Label = _find_label_named(vp, "Patient")
-	_expect(status != null and patient != null, "屏幕内有状态与患者标签")
-	if status == null or patient == null:
+	var status: Label = _find_label_named(vp, "Status")
+	_expect(title != null and patient != null and status != null, "屏幕内有标题 / 患者 / 状态标签")
+	if title == null or patient == null or status == null:
 		return
 
-	_bus.emit_signal("screen_content_changed", &"prescription")
-	_expect(status.text.contains("处方已读取"), "扫单后显示「处方已读取」", status.text)
-	_expect(patient.text == "患者 P-20261020-01", "显示患者编号", patient.text)
+	# M28：内容改由 `step_changed` 驱动（`screen_content_changed` 只剩「扫描成功」的音效语义），
+	# 所以这里逐步骤验证，而不是直接发内容标识 —— 后者在 V3 里已经不会改屏幕了。
+	_director.call("jump_to", 0, "verify_m6")
+	_expect(title.text.contains("等待患者") and status.text.contains("请叫号"),
+		"待机态：等待患者 / 请叫号", "%s | %s" % [title.text, status.text])
 
-	_bus.emit_signal("screen_content_changed", &"checkout")
-	_expect(status.text.contains("已出库"), "出库后显示「已出库」", status.text)
+	_director.call("jump_to", 1, "verify_m6")
+	_expect(title.text.contains("正在呼叫"), "叫号态：正在呼叫", title.text)
+	_expect(not patient.text.is_empty(), "叫号态显示患者姓名", patient.text)
 
-	_bus.emit_signal("screen_content_changed", &"idle")
-	_expect(status.text.contains("按 F 叫号"), "复位回等待患者", status.text)
+	_director.call("jump_to", 3, "verify_m6")
+	_expect(title.text.contains("处方明细"), "接单后：处方明细", title.text)
+	_expect(not status.text.contains("等待患者"), "不再停留在「等待患者」", status.text)
+
+	_director.call("jump_to", 7, "verify_m6")
+	_expect(title.text.contains("发药完成"), "交付态：发药完成", title.text)
+
+	_director.call("reset")
 
 
 # -------------------------------------------------------------------- helpers

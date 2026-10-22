@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M25 / M26 / M27 / M29 完成）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M29 完成，余 M30–M33）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -266,7 +266,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | 药品信息面板可开可关 | ✅ 名称 + 规格 + 「仅显示名称与规格」 |
 | 面板打开时鼠标可点击、关闭后恢复环顾 | ✅ 打开持 UI 锁、关闭释放，计数归零 |
 | 文案仅含名称与规格 | ✅ 47 项断言含一条文案红线（适应症/用法用量/禁忌/不良反应/剂量） |
-| 显示器内容随流程刷新 | ✅ SubViewport 640×360 → 3D 面片，idle / prescription / checkout 三态 |
+| 显示器内容随流程刷新 | ✅ SubViewport 768×416 → 3D 面片，8 态由 `step_changed` 驱动（M28） |
 
 > 复核命令：`"$GODOT" --headless --path . --script res://dev/tools/verify_m6.gd`（47 项断言）
 >
@@ -516,7 +516,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M20 | 音效：4 个步骤级提示音 + `AudioCue` + F4 静音 | 69 | `docs/AUDIO.md` |
 | M21 | 集成验收：需求 §11 十条 + 三轮彩排 + 讲稿 v2 | 59 | `docs/ACCEPTANCE.md` |
 
-> 回归命令（**M1–M29 共 23 个脚本、1041 项断言**；用并行运行器约 67 s，串行约 3.5 min）：
+> 回归命令（**M1–M29 共 29 个脚本、1405 项断言**；用并行运行器约 72 s，串行约 5.5 min）：
 > ```bash
 > python dev/tools/verify_all.py          # 全部，8 并发，逐条出进度，单脚本 120 s 超时
 > python dev/tools/verify_all.py 8 10 22  # 只跑指定模块
@@ -692,7 +692,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M25 | 九盒药柜 + 形似药可取 + 错药放回（双面标签） | 74 | ✅ 完成 | `docs/EVIDENCE.md` §2 |
 | M26 | 喇叭：一次点击拦截 + 交付前告知（字幕 + 两条电子音） | 51 | ✅ 完成 | `docs/AUDIO.md` §2 |
 | M27 | 扫描打包：三段动画 + 纸袋 + 缺药也能完成 | 35 | ✅ 完成 | `docs/ACTION.md` §5.6 |
-| M28 | 显示器 8 态与警示牌 | — | 未开工 | — |
+| M28 | 显示器 8 态（`step_changed` 驱动）+ 面片贴合 + 右侧墙警示牌 | 58 | ✅ 完成 | `docs/UI.md` §6 |
 | M30 | 患者模型接入 | — | 未开工 | — |
 | M31 | 音效扩展 | — | 未开工 | — |
 | M32 | 复盘三色化 | — | 未开工 | — |
@@ -742,6 +742,19 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    喇叭只出非语义电子音，说了什么由字幕表达；字幕与 toast 是两条通道。
 4. **两条新音效**：`counsel`（下行两音，广播）/ `intercept`（高频三连，劝离）。
    判据是过零率比值 ≥ 1.25（实测约 2×）+ 时长差；两条都 ≤ 600 ms。
+
+**M28 改变了四件事**：
+
+1. **显示器内容由 `step_changed` 驱动**，不再由 `screen_content_changed` 驱动 ——
+   后者只剩「扫描成功」的音效语义（`audio_cue` 消费），只有 3 个值，覆盖不了 8 步。
+   `ui/monitor_screen.gd` 是一张 8 行表 + 一个渲染入口，视口 640×360 → **768×416**、正文 36 px。
+2. **显示器转正对玩家**：整体绕 Y +34°、右移 0.80 → **0.65**、俯角 −8° → **−3°**。
+   面片位置改为运行时按 `MonitorScreen` 的 `BoxMesh` 半深求（+1.5 mm），不再写死 z 偏移。
+   「面片歪着 / 浮在外面」的成因是整块屏偏航 40°，不是面片没对齐。
+3. **第 7、8 步在屏幕上合并**：交付态正文取第 7 步的三条交代标题、页脚取第 8 步「请取药」——
+   第 7 步从来不是 `current`（并发格），严格按 current 渲染会让它的内容没有落点。
+4. **右侧墙多一块静态警示牌**（`safety_notice`，1.20×0.54 m，纯装饰、无碰撞）：
+   标识数 2 → 3，`verify_m18` 已同步。
 
 **M27 改变了三件事**：
 

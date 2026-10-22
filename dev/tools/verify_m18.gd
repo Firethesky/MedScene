@@ -4,7 +4,7 @@ extends SceneTree
 ## 验收项（DESIGN_V2 §M18）：
 ##   1. 目标药与形似药同屏可见（同一视野、并排、标签可读）
 ##   2. 形似药不可交互（对准无提示、没有任何碰撞体）
-##   3. 2 个标识存在、无碰撞、不在交互层
+##   3. 3 个标识存在、无碰撞、不在交互层（M28 增右侧墙警示牌）
 ##   4. 12 个锚点坐标零变化
 ##   5. 标识文字在 1080p 下达到最小可读字号
 ##
@@ -14,6 +14,9 @@ extends SceneTree
 ##
 ## 用法：
 ##   godot --headless --path . --script res://dev/tools/verify_m18.gd
+
+## 全局类名在 `--script` 下不可靠（与 verify_m29 同一条经验），工具类用 preload
+const TM := preload("res://scripts/util/text_metrics.gd")
 
 const SCENE_PATH := "res://dev/dev_m18.tscn"
 
@@ -228,11 +231,12 @@ func _check_same_view() -> void:
 # -------------------------------------------------------------------- 标识
 
 func _check_signs() -> void:
-	print("[标识] 2 个静态标识，非交互、可读")
-	_expect(int(_signs.call("sign_count")) == 2, "恰好 2 个标识",
+	print("[标识] 3 个静态标识，非交互、可读")
+	_expect(int(_signs.call("sign_count")) == 3, "恰好 3 个标识（M28 新增警示牌）",
 		str(_signs.call("sign_count")))
 	var ids: Array = _signs.call("sign_ids")
-	_expect(ids.has("high_alert") and ids.has("education"), "id 为高警示 + 宣教栏", str(ids))
+	_expect(ids.has("high_alert") and ids.has("education") and ids.has("safety_notice"),
+		"id 为高警示 + 宣教栏 + 警示牌", str(ids))
 
 	var bad := 0
 	for id: String in ids:
@@ -268,6 +272,18 @@ func _check_signs() -> void:
 	var ep: Vector3 = (_signs.call("sign_node", "education") as Node3D).global_position
 	_expect(hp.z > 1.5, "高警示标识贴在药柜上", "z=%.3f" % hp.z)
 	_expect(ep.x < -2.9, "宣教栏贴在左墙", "x=%.3f" % ep.x)
+
+	# M28：右侧墙警示牌（需求 §6.6「纯装饰静态文字，不可交互」）
+	var sp: Vector3 = (_signs.call("sign_node", "safety_notice") as Node3D).global_position
+	_expect(sp.x > 2.9, "警示牌贴在右侧墙", "x=%.3f" % sp.x)
+	var sn: String = String(_signs.call("sign_text", "safety_notice"))
+	_expect(sn.contains("核对") and sn.contains("药名"), "警示牌是一句核对提示",
+		sn.replace("\n", " / "))
+	# 按这块牌自己的字高算像素：三块牌距离不同，不能用全局最小值
+	var sglyph := float(_signs.call("sign_glyph_min", "safety_notice"))
+	var sdist := Vector3(0.0, 1.20, 0.25).distance_to(sp)
+	var spx := sglyph * TM.px_per_meter(sdist, 75.0, 1080)
+	_expect(spx >= 14.0, "警示牌字高在 1080p 下 ≥ 14 px", "%.1f px（%.2f m）" % [spx, sdist])
 
 
 # -------------------------------------------------------------------- 锚点
