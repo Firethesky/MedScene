@@ -1,59 +1,91 @@
 class_name ReviewRule
 extends Resource
-## 复盘规则（M13 · T13.3）
+## 复盘规则（M13 建立 · M32 改为三色求值）
 ##
-## 一条规则 = 一个复盘条目。需求 §5.3 把条目分成两类，这里用 `kind` 表达，
-## 而不是用两个不同的资源类 —— 复盘页（M19）需要按顺序混合渲染，
-## 两个类会逼出一个「先合并再排序」的多余步骤。
+## **V2 的 `kind` 与 `fact_key` 被删掉了**。它们在第二轮解决的是「灰色条目不计入失误」，
+## 而 V3 取消了灰色条目（需求 §5.2）：6 个检查项全部是真实可做的动作，
+## 每一项要么红、要么黄、要么绿。`fact_key` 那层间接也就失去了意义 ——
+## 留着会让「加一条规则」变成「加一个事实字段 + 一条规则」，而不是「加一条规则」。
 ##
-##   ASSESSABLE   真实漏做的项。计入失误，正常强调（红 ✗ + 加粗）。
-##   NOT_COVERED  本演示未覆盖的能力。灰色显示「本演示未涉及」，**不计入**。
-##
-## 「不计入失误」不是靠 UI 记得住，而是靠 `fact_key` 为空 ——
-## 没有绑定事实的规则，`ReviewRuleSet.evaluate()` 永远不会返回它。
-## 这样「灰色条目不进失误计数」是一条结构性保证，不是一句注释。
+## 现在的形态：**规则资源只装文案，判定在 `evaluate()` 里按 id 分派**。
+## 为什么不把求值函数塞进资源：`.tres` 存不了 `Callable`，硬塞只能存方法名再反射调用，
+## 调试时看不到「这一条到底怎么判的」。一个 `match` 把所有判定摊在同一个函数里，
+## 六条规则的差异一眼可比 —— 这是这个模块最需要被读懂的部分。
 
-enum Kind {
-	ASSESSABLE = 0,   ## 可评估：有对应事实，漏了就是漏了
-	NOT_COVERED = 1,  ## 本演示未涉及：只说明真实药房还有这一步
+enum Verdict {
+	GREEN = 0,   ## 正确完成
+	YELLOW = 1,  ## 过程遗漏（不一定是错误）
+	RED = 2,     ## 实质错误
 }
 
-## 规则 id，英文短名。`Director` 的 `RoundRecord` 与验收脚本按 id 断言，
-## 不要用中文标题当主键 —— 标题会被改，id 不该跟着改。
+## 规则 id。验收与 `RoundRecord` 的字段名都按它对齐，**不要用中文标题当主键**
 @export var id: String = ""
 
-## 条目类型。默认 ASSESSABLE：新加的规则若忘了设类型，
-## 会以「计入失误」的强样式出现，而不是悄悄变成灰色免责条目 ——
-## 后者是更糟的错误方向。
-@export var kind: Kind = Kind.ASSESSABLE
-
 ## 条目文案。漏项写「未告知用药方法」，不写「你漏掉了」——
-## 需求 §5.1 要求不判错、不惩罚，措辞是这条要求的落点（见 docs/CONTENT.md §4）。
+## 需求 §5.1 要求不判错、不惩罚，措辞是这条要求的落点（docs/CONTENT.md §4）
 @export var title: String = ""
 
-## 正确做法。可评估项写成三药要点汇总（DESIGN_V2 §M19 的取舍），
-## 让复盘页成为整场演示的信息落点，而不是一句「应该告知患者用药方法」。
+## 正确做法。非绿条目会展开这一段；绿条目只显示标题（版面留给要做的事）
 @export_multiline var correct_action: String = ""
 
-## 绑定的事实键，对应 `Director.RoundRecord` 的字段名，如 `counseled`。
-## ASSESSABLE 必填；NOT_COVERED 必须为空 —— 空键意味着「永远不参与求值」，
-## 这正是「灰色条目不进失误计数」的实现方式。
-@export var fact_key: String = ""
+
+## 求值。`record` 是 `RoundRecord`。
+##
+## 参数从设计稿的 `(record, identity)` 收成一个：身份相符与否已经由
+## M23 写进 `record.name_match`，再传一个 `identity` 等于给同一件事留两个真相。
+func evaluate(record: Variant) -> Verdict:
+	if record == null:
+		return Verdict.GREEN
+	match id:
+		# 1 患者身份是否相符：不符且没拦截 = 红；相符或已拦截 = 绿
+		"identity_match":
+			if not bool(record.get("name_match")) and not bool(record.get("intercepted")):
+				return Verdict.RED
+			return Verdict.GREEN
+		# 2 是否核对了患者姓名：举起过清单 = 绿
+		"id_checked":
+			return Verdict.GREEN if bool(record.get("paper_lifted")) else Verdict.YELLOW
+		# 3 是否核对了药品名：三味真药都对准过 = 绿
+		"drug_name_checked":
+			var checked: Array = record.get("drug_name_checked")
+			return Verdict.GREEN if checked.size() >= 3 else Verdict.YELLOW
+		# 4 取药是否正确：交付时手上还有形似药 = 红
+		"wrong_drug":
+			return Verdict.RED if int(record.get("picked_wrong")) > 0 else Verdict.GREEN
+		# 5 药品是否齐全：少于三味 = 红
+		"missing_drug":
+			var correct: Array = record.get("picked_correct")
+			return Verdict.RED if correct.size() < 3 else Verdict.GREEN
+		# 6 是否告知用法：点过喇叭 = 绿
+		"counsel":
+			return Verdict.GREEN if bool(record.get("counseled")) else Verdict.YELLOW
+		_:
+			# 未知 id 一律绿：新增规则忘了写判定时，宁可「不冤枉玩家」，
+			# 也不要让整页因为一条没实现的规则变红。真正该拦的是 `is_valid()`
+			return Verdict.GREEN
 
 
-func is_assessable() -> bool:
-	return kind == Kind.ASSESSABLE
+## 颜色（供面板与验收共用一份口径）
+static func color_of(v: int) -> Color:
+	match v:
+		Verdict.RED:
+			return Color(0.86, 0.36, 0.34)
+		Verdict.YELLOW:
+			return Color(0.88, 0.73, 0.32)
+		_:
+			return Color(0.46, 0.80, 0.58)
 
 
-func is_not_covered() -> bool:
-	return kind == Kind.NOT_COVERED
+## 标记文字（需求 §5.2「每条前置红/黄/绿标记」）
+static func mark_of(v: int) -> String:
+	match v:
+		Verdict.RED:
+			return "✗"
+		Verdict.YELLOW:
+			return "!"
+		_:
+			return "✓"
 
 
 func is_valid() -> bool:
-	if id.is_empty() or title.is_empty() or correct_action.is_empty():
-		return false
-	if is_assessable() and fact_key.is_empty():
-		return false
-	if is_not_covered() and not fact_key.is_empty():
-		return false
-	return true
+	return not id.is_empty() and not title.is_empty() and not correct_action.is_empty()

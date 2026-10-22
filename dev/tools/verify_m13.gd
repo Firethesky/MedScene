@@ -247,32 +247,21 @@ func _check_traceability() -> void:
 
 # ------------------------------------------------------------------ 规则表
 
+## M32 改写：V2 是「1 条可评估 + 2 条未涉及（灰）」，
+## V3 取消灰色条目，改成 6 条三色规则（需求 §5.1/§5.2）。
+## 所以这里验的是「六条都在、文案齐、判定按 id 分派」，不再验 fact_key。
 func _check_rule_set() -> void:
-	print("[规则] T13.3 1 条可评估 + 2 条未涉及")
+	print("[规则] 6 条三色规则")
 	var set: Resource = load(RULES_PATH)
 	_expect(set != null, "可加载 review_rules.tres")
 	if set == null:
 		return
 
 	var rules: Array = set.get("rules")
-	_expect(rules.size() == 3, "规则恰 3 条", str(rules.size()))
-	var assessable: Array = set.call("assessable")
-	var grey: Array = set.call("not_covered")
-	_expect(assessable.size() == 1, "可评估 1 条", str(assessable.size()))
-	_expect(grey.size() == 2, "未涉及 2 条", str(grey.size()))
-
+	_expect(rules.size() == 6, "规则恰 6 条", str(rules.size()))
 	var ids: Array[String] = set.call("ids")
-	_expect(ids.size() == 3 and _all_unique(ids) and not ids.has(""), "id 唯一且非空", str(ids))
-
-	# 事实键的约束是「灰色不计入失误」的结构保证，必须机器可验
-	var key_bad: Array[String] = []
-	for r: Resource in assessable:
-		if String(r.get("fact_key")) != "counseled":
-			key_bad.append("%s.fact_key=%s" % [r.get("id"), r.get("fact_key")])
-	for r: Resource in grey:
-		if not String(r.get("fact_key")).is_empty():
-			key_bad.append("%s 不应绑定事实" % r.get("id"))
-	_expect(key_bad.is_empty(), "可评估绑 counseled / 灰色不绑事实", ", ".join(key_bad))
+	_expect(ids.size() == 6 and _all_unique(ids) and not ids.has(""), "id 唯一且非空", str(ids))
+	_expect(bool(set.call("is_valid")), "规则表通过 is_valid")
 
 	var empty_copy: Array[String] = []
 	for r: Resource in rules:
@@ -280,45 +269,62 @@ func _check_rule_set() -> void:
 			empty_copy.append(String(r.get("id")))
 	_expect(empty_copy.is_empty(), "每条规则标题与正确做法非空", ", ".join(empty_copy))
 
-	# 复盘页的信息量落在这一条上：正确做法必须是三药汇总，不能是一句空话
-	var summary := String(assessable[0].get("correct_action")) if assessable.size() > 0 else ""
+	# 灰色条目必须彻底消失：V2 的 kind / fact_key 两个字段也不该再存在
+	var legacy := 0
+	for r: Resource in rules:
+		if r.get("kind") != null or r.get("fact_key") != null:
+			legacy += 1
+	_expect(legacy == 0, "没有残留 kind / fact_key", "%d 条" % legacy)
+
+	# 复盘页的信息量落在这六条上：告知那条必须是三药汇总
+	var counsel: Resource = set.call("find_rule", "counsel")
+	var summary := String(counsel.get("correct_action")) if counsel != null else ""
 	var missing: Array[String] = []
 	for kw in ["餐前", "餐后", "过敏史"]:
 		if not summary.contains(kw):
 			missing.append(kw)
-	_expect(missing.is_empty(), "正确做法为三药要点汇总", ", ".join(missing))
+	_expect(missing.is_empty(), "告知那条为三药要点汇总", ", ".join(missing))
 
 
 # -------------------------------------------------------------------- 求值
 
 func _check_evaluation() -> void:
-	print("[求值] RoundRecord 事实 → 漏项列表")
+	print("[求值] RoundRecord 事实 → 六项颜色")
 	var set: Resource = load(RULES_PATH)
 	if set == null:
 		return
+	var rec := preload("res://scripts/autoload/round_record.gd").new()
 
-	var violated: Array = set.call("evaluate", {"counseled": false})
-	_expect(violated.size() == 1, "跳过告知 → 1 条漏项", str(violated.size()))
-	if violated.size() == 1:
-		_expect(String(violated[0].get("id")) == "counsel_missing",
-			"漏项 id = counsel_missing", String(violated[0].get("id")))
+	# 空记录：三项黄（姓名没看、药名没核、用法没说）+ 一项红（缺药）；
+	# 身份默认「相符」、取错数为 0，所以那两项是绿的
+	var rows: Array = set.call("rows", rec)
+	_expect(rows.size() == 6, "空记录也列 6 行", str(rows.size()))
+	var green := 0
+	var yellow := 0
+	var red := 0
+	for row: Dictionary in rows:
+		match int(row.get("verdict", -1)):
+			0:
+				green += 1
+			1:
+				yellow += 1
+			2:
+				red += 1
+	_expect(yellow == 3 and red == 1 and green == 2, "空记录 = 2 绿 3 黄 1 红",
+		"绿%d 黄%d 红%d" % [green, yellow, red])
 
-	var ok: Array = set.call("evaluate", {"counseled": true})
-	_expect(ok.is_empty(), "完成告知 → 0 条漏项", str(ok.size()))
-
-	# 缺键按「没做对」处理：宁可多显示一条漏项，也不要把「没记录」当成「做对了」
-	var no_fact: Array = set.call("evaluate", {})
-	_expect(no_fact.size() == 1, "事实缺键 → 仍报漏项（不默认合规）", str(no_fact.size()))
-
-	# 灰色条目永不进入求值结果：这是「不计入失误」的实现方式
-	var grey_leak: Array[String] = []
-	for r: Resource in ok:
-		if bool(r.call("is_not_covered")):
-			grey_leak.append(String(r.get("id")))
-	for r: Resource in violated:
-		if bool(r.call("is_not_covered")):
-			grey_leak.append(String(r.get("id")))
-	_expect(grey_leak.is_empty(), "灰色条目不出现在漏项结果中", ", ".join(grey_leak))
+	# 补齐事实 → 全绿
+	rec.set("name_match", true)
+	rec.set("paper_lifted", true)
+	rec.set("drug_name_checked", [0, 1, 2] as Array[int])
+	rec.set("picked_correct", [0, 1, 2] as Array[int])
+	rec.set("counseled", true)
+	var rows2: Array = set.call("rows", rec)
+	var all_green := true
+	for row: Dictionary in rows2:
+		if int(row.get("verdict", -1)) != 0:
+			all_green = false
+	_expect(all_green, "事实补齐 → 6 项全绿")
 
 
 # ---------------------------------------------------------------- 数据驱动

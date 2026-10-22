@@ -107,32 +107,44 @@ const COUNSELS: Array[Dictionary] = [
 	},
 ]
 
-## 复盘规则（M13 · T13.3）。1 条可评估 + 2 条「本演示未涉及」。
+## 复盘规则（M13 建立 · M32 改为六项三色）。
 ##
-## `fact_key` 绑 `Director.RoundRecord` 的字段名；灰色条目必须为空 ——
-## 空键让 `ReviewRuleSet.evaluate()` 永远不会返回它，
-## 「不计入失误」因此是结构保证，不是 UI 的自觉。
+## 六条的顺序就是复盘页的显示顺序（需求 §5.1 的表格顺序）。
+## **没有 `kind` / `fact_key` 了**：V3 取消灰色条目，判定在 `ReviewRule.evaluate()`
+## 里按 id 分派。这里只写文案 —— 文案与判定分家，改措辞不用碰判定逻辑。
+##
+## `correct_action` 只在非绿条目展开。绿条目展开「正确做法」等于告诉玩家
+## 「你刚做对的事该怎么做」，读起来像啰嗦。
 const RULES: Array[Dictionary] = [
 	{
-		"id": "counsel_missing",
-		"kind": 0,  # ReviewRule.Kind.ASSESSABLE
-		"title": "未告知用药方法",
-		"correct_action": "奥美拉唑：早餐前 30–60 分钟，整粒吞服不可咀嚼\n布洛芬：餐后服、避免空腹，缓释胶囊不可掰开或嚼碎\n阿莫西林：先确认青霉素过敏史，过敏者禁用",
-		"fact_key": "counseled",
+		"id": "identity_match",
+		"title": "患者身份是否相符",
+		"correct_action": "核对纸面姓名与系统姓名。不符时点喇叭劝离患者，不要发药。",
 	},
 	{
-		"id": "identity_check",
-		"kind": 1,  # ReviewRule.Kind.NOT_COVERED
-		"title": "身份核对",
-		"correct_action": "真实药房发药前核对患者姓名、年龄与处方号",
-		"fact_key": "",
+		"id": "id_checked",
+		"title": "是否核对了患者姓名",
+		"correct_action": "拿起窗台上的清单、举到眼前，逐字比对姓名与年龄。",
 	},
 	{
-		"id": "drug_name_check",
-		"kind": 1,  # ReviewRule.Kind.NOT_COVERED
-		"title": "药名与规格核对",
-		"correct_action": "真实药房取药后核对药名、规格与剂型，形似药是主要风险点",
-		"fact_key": "",
+		"id": "drug_name_checked",
+		"title": "是否核对了药品名",
+		"correct_action": "取药前把准星停在每一盒上：同名不同规格、不同剂型是主要风险点。",
+	},
+	{
+		"id": "wrong_drug",
+		"title": "取药是否正确",
+		"correct_action": "形似药与真药并排摆放。取错可以放回柜台，步骤条不会倒退。",
+	},
+	{
+		"id": "missing_drug",
+		"title": "药品是否齐全",
+		"correct_action": "处方三味药各取一盒。系统不数数，缺药只能在复盘里看出来。",
+	},
+	{
+		"id": "counsel",
+		"title": "是否告知用法",
+		"correct_action": "点喇叭告知用法：奥美拉唑餐前整粒、布洛芬餐后不可掰开、阿莫西林先问过敏史。",
 	},
 ]
 
@@ -260,12 +272,9 @@ func _build_rules() -> int:
 		var r := ReviewRule.new()
 		r.resource_name = String(spec["id"])
 		r.id = String(spec["id"])
-		r.kind = int(spec["kind"]) as ReviewRule.Kind
 		r.title = String(spec["title"])
 		r.correct_action = String(spec["correct_action"])
-		r.fact_key = String(spec["fact_key"])
 		set.rules.append(r)
 	var err := ResourceSaver.save(set, RULES_PATH)
-	print("[content] 保存 %s err=%d（%d 条：%d 可评估 / %d 未涉及）" % [
-		RULES_PATH, err, set.rules.size(), set.assessable().size(), set.not_covered().size()])
+	print("[content] 保存 %s err=%d（%d 条三色规则）" % [RULES_PATH, err, set.rules.size()])
 	return err

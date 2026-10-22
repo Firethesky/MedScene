@@ -81,10 +81,10 @@ func _run_round(with_counsel: bool) -> void:
 	Director.request(&"deliver")
 	# loop_delay 3.0 + REVIEW_DELAY 0.4
 	await get_tree().create_timer(3.6).timeout
-	print("[M19] 复盘开页：%s（漏项 %d / 灰色 %d）" % [
-		str(review.call("is_compliant")),
-		int(review.call("violation_count")),
-		int(review.call("covered_count"))])
+	print("[M19] 复盘开页：%d 行（红 %d / 黄 %d / 绿 %d）%s" % [
+		int(review.call("row_count")), int(review.call("red_count")),
+		int(review.call("yellow_count")), int(review.call("green_count")),
+		"· 拦截轮" if bool(review.call("is_intercept_round")) else ""])
 
 
 # ------------------------------------------------------------------ 调试面板
@@ -123,9 +123,10 @@ func _update_dbg() -> void:
 		+ "交代面板：%s（%d 组 / %d 条）\n" % [
 			"开" if bool(counsel.get("visible")) else "关",
 			int(counsel.call("group_count")), int(counsel.call("point_count"))] \
-		+ "复盘面板：%s（漏项 %d / 灰色 %d）\n" % [
+		+ "复盘面板：%s（红 %d / 黄 %d / 绿 %d）\n" % [
 			"开" if bool(review.get("visible")) else "关",
-			int(review.call("violation_count")), int(review.call("covered_count"))] \
+			int(review.call("red_count")), int(review.call("yellow_count")),
+			int(review.call("green_count"))] \
 		+ "上一轮记录：%s\n\n" % ("无" if rec == null else str(rec)) \
 		+ "1–8 切步   K 交代   L 跳过告知   M 完成告知   P 截图"
 

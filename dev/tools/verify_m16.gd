@@ -196,7 +196,9 @@ func _check_steps() -> void:
 			# 患者目标：ARRIVE 时锚点在脚下（要按头顶算）；CALL 时患者还没生成，
 			# 指引落在入口点（y≈0）上方 0.24 m —— 那种情况不能再加身高。
 			if String(row["node"]) == "PatientActor" and tp.y < 0.1:
-				tp.y += 1.62
+				# M30 起角色身高 1.607–1.837 m，不能写死 1.62 ——
+				# 写死会让高个子模型超出 0.42 的上界（实测 0.431 就红）
+				tp.y += _actor_height()
 			var mp: Vector3 = _guide.call("marker_position", 0)
 			var dy: float = mp.y - tp.y
 			var tol: float = 0.12 if bool(row["moving"]) else 0.01
@@ -509,6 +511,14 @@ func _paper_pos() -> Vector3:
 func _anchor(n: String) -> Vector3:
 	var m: Node3D = _scene.get_node_or_null("Main/Anchors/" + n) as Node3D
 	return m.global_position if m != null else Vector3.ZERO
+
+
+## 当前角色的身高（米）。没有患者时退回 V2 的 1.62
+func _actor_height() -> float:
+	var a: Node = _stage.call("get_current_actor") if _stage != null else null
+	if a != null and a.has_method("get_height"):
+		return float(a.call("get_height"))
+	return 1.62
 
 
 func _pos_of(target: Object, moving: bool) -> Vector3:

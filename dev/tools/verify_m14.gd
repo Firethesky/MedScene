@@ -282,7 +282,7 @@ func _check_review_gate() -> void:
 # --------------------------------------------------- 跳过告知 → 复盘内容
 
 func _check_record_survives_reset() -> void:
-	print("[求值] 跳过告知 → 1 条漏项；告知 → 0 条")
+	print("[求值] 跳过告知 → 第 6 项黄；告知 → 第 6 项绿")
 	var rules: Resource = load(RULES_PATH)
 	_expect(rules != null, "规则表可加载")
 	if rules == null:
@@ -297,11 +297,9 @@ func _check_record_survives_reset() -> void:
 	_expect(skipped != null and not bool(skipped.get("counseled")),
 		"定格记录仍是 counseled = false（没有被清成默认值）")
 	if skipped != null:
-		var violated: Array = rules.call("evaluate", skipped.call("to_facts"))
-		_expect(violated.size() == 1, "求值 → 1 条漏项", str(violated.size()))
-		if violated.size() == 1:
-			_expect(String(violated[0].get("id")) == "counsel_missing",
-				"漏项 id = counsel_missing")
+		# M32：`evaluate()` 换成 `rows()/verdict_of()`（六项三色）
+		_expect(int(rules.call("verdict_of", skipped, "counsel")) == 1,
+			"未告知 → 第 6 项黄", str(int(rules.call("verdict_of", skipped, "counsel"))))
 
 	# 告知过的一轮
 	await _to_deliver(true)
@@ -309,8 +307,8 @@ func _check_record_survives_reset() -> void:
 	await _wait_step(STEP_IDLE)
 	var told: Object = _director.call("last_record")
 	if told != null:
-		var ok: Array = rules.call("evaluate", told.call("to_facts"))
-		_expect(ok.is_empty(), "告知后求值 → 0 条", str(ok.size()))
+		_expect(int(rules.call("verdict_of", told, "counsel")) == 0,
+			"告知过 → 第 6 项绿", str(int(rules.call("verdict_of", told, "counsel"))))
 
 
 # ------------------------------------------------------------ 复盘期间复位

@@ -339,15 +339,23 @@ func _check_three_rounds() -> void:
 		var with_counsel: bool = plans[r]
 		var snap := await _one_round(with_counsel)
 		snaps.append(snap)
-		print("  — 第 %d 轮：%s → 漏项 %d / 灰色 %d / 音效 %s" % [
-			r + 1, "告知" if with_counsel else "跳过告知",
-			int(snap["violations"]), int(snap["covered"]), str(snap["audio"])])
+		print("  — 第 %d 轮：%s → 复盘 %d 行（红 %d / 黄 %d / 绿 %d）/ 音效 %s" % [
+			r + 1, "告知" if with_counsel else "跳过告知", int(snap["rows"]),
+			int(snap["red"]), int(snap["yellow"]), int(snap["green"]),
+			str(snap["audio"])])
 
-		_expect(int(snap["violations"]) == (0 if with_counsel else 1),
-			"第 %d 轮（%s）复盘漏项数正确" % [r + 1, "告知" if with_counsel else "跳过"],
-			str(snap["violations"]))
-		_expect(int(snap["covered"]) == 2, "第 %d 轮灰色两条始终显示" % (r + 1),
-			str(snap["covered"]))
+		# M32：六项三色。告知轮第 6 项绿，跳过轮第 6 项黄；
+		# 两轮的缺药都是红（这三轮没走取药动作）
+		_expect(int(snap["rows"]) == 6, "第 %d 轮复盘六项逐条列出" % (r + 1),
+			str(snap["rows"]))
+		_expect(int(snap["yellow"]) == (2 if with_counsel else 3),
+			"第 %d 轮（%s）黄条数正确" % [r + 1, "告知" if with_counsel else "跳过"],
+			str(snap["yellow"]))
+		# 红条只可能来自「身份不符」或「取错药」，本轮掷点随机 —— 所以不钉红条数，
+		# 钉「三色合计 = 6」，那才是「逐条列全」的机器判据
+		_expect(int(snap["red"]) + int(snap["yellow"]) + int(snap["green"]) == 6,
+			"第 %d 轮三色合计 = 6" % (r + 1), "%d+%d+%d" % [
+				int(snap["red"]), int(snap["yellow"]), int(snap["green"])])
 		_expect(bool(snap["review_visible"]), "第 %d 轮复盘页已打开" % (r + 1))
 		_expect(int(snap["step"]) == STEP_IDLE, "第 %d 轮回到待机" % (r + 1),
 			str(snap["step"]))
@@ -456,8 +464,11 @@ func _one_round(with_counsel: bool) -> Dictionary:
 		"checked": int(_hud.call("get_checklist").call("checked_count")),
 		"patient": patient_alive,
 		"arrived": at_arrive,
-		"violations": int(_review.call("violation_count")),
-		"covered": int(_review.call("covered_count")),
+		# M32：复盘页改为六项三色，快照记「红/黄/绿各几条」
+		"rows": int(_review.call("row_count")),
+		"red": int(_review.call("red_count")),
+		"yellow": int(_review.call("yellow_count")),
+		"green": int(_review.call("green_count")),
 		"review_visible": bool(_review.get("visible")),
 		"audio": {
 			"call": int(_audio.call("play_count", &"call")),

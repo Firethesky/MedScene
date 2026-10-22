@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M31 完成，余 M32–M33）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M32 完成，余 M33）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -516,7 +516,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M20 | 音效：4 个步骤级提示音 + `AudioCue` + F4 静音 | 69 | `docs/AUDIO.md` |
 | M21 | 集成验收：需求 §11 十条 + 三轮彩排 + 讲稿 v2 | 59 | `docs/ACCEPTANCE.md` |
 
-> 回归命令（**M1–M31 共 31 个脚本、1525 项断言**；用并行运行器约 72 s，串行约 5.5 min）：
+> 回归命令（**M1–M32 共 32 个脚本、1558 项断言**；用并行运行器约 76 s，串行约 5.5 min）：
 > ```bash
 > python dev/tools/verify_all.py          # 全部，8 并发，逐条出进度，单脚本 120 s 超时
 > python dev/tools/verify_all.py 8 10 22  # 只跑指定模块
@@ -695,7 +695,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M28 | 显示器 8 态（`step_changed` 驱动）+ 面片贴合 + 右侧墙警示牌 | 58 | ✅ 完成 | `docs/UI.md` §6 |
 | M30 | 7 个 gltf 角色接入（偏移/朝向补偿表 + 站立循环 + 身高胶囊） | 83 | ✅ 完成 | `docs/PATIENT.md` §2 |
 | M31 | 音效扩展（13 条：脚步 / 纸 / 按键 / 药盒 / 纸袋） | 43 | ✅ 完成 | `docs/AUDIO.md` §2 |
-| M32 | 复盘三色化 | — | 未开工 | — |
+| M32 | 复盘三色化（6 项逐条求值 + 拦截轮降级 + 无灰条目） | 36 | ✅ 完成 | `docs/REVIEW.md` §3 |
 | M33 | 集成验收与交付 | — | 未开工 | — |
 
 **M29 改变了三件事，后续模块必须知道**：
@@ -742,6 +742,14 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    喇叭只出非语义电子音，说了什么由字幕表达；字幕与 toast 是两条通道。
 4. **两条新音效**：`counsel`（下行两音，广播）/ `intercept`（高频三连，劝离）。
    判据是过零率比值 ≥ 1.25（实测约 2×）+ 时长差；两条都 ≤ 600 ms。
+
+**M32 改变了三件事**：
+
+1. **复盘从「漏项列表」变成六项三色**：`ReviewRule` 删掉 `kind` / `fact_key`，
+   改为 `Verdict` + `evaluate(record)`；规则表 3 条 → 6 条；灰色条目整体取消。
+2. **拦截轮只列 2 项**（身份是否相符 / 是否核对姓名）+ 一行「本轮因身份不符提前结束」。
+   第 2 项读新增的 `RoundRecord.paper_lifted`（举起过），不是「放下过」。
+3. **没有「本轮全部合规」横幅**：全绿时也是六行绿 —— 需求要求逐条列全。
 
 **M31 改变了三件事**：
 

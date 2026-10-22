@@ -20,7 +20,7 @@ extends RefCounted
 ## `picked` 与 `delivered` 目前不参与复盘展示，只用于异常检测
 ## （比如「一盒没取就交付了」应该是不可能的，真发生了要看这里）。
 
-## 是否做过用药告知。**唯一可评估项**，对应规则 `counsel_missing`
+## 是否做过用药告知。M32 起对应复盘第 6 项（`counsel`）
 var counseled := false
 
 ## 已取药盒数。正常一轮应等于处方药品数
@@ -35,8 +35,15 @@ var delivered := false
 # 它们与 v1 的三个字段并存而不是替换：v1 的 `counseled / picked / delivered`
 # 仍被 `review_rules.tres`（V2 的两条灰条）读着，M32 换规则表时再一起清。
 
-## 第 5 步「放下清单」被接受 = 核对过姓名（黄条「未核对姓名」的反面）
+## 第 5 步「放下清单」被接受 = 核对过姓名（M22 的守卫读它）
 var id_checked := false
+
+## 是否**举起过**清单（M32 新增，需求 §5.1 黄条「未核对患者姓名」的反面）。
+##
+## 与 `id_checked` 的区别：`id_checked` 在「放下」那一刻才为真，
+## 而拦截轮**不会放下**（玩家举着纸发现名字不对，直接按喇叭）。
+## 复盘要判的是「有没有看过」，所以取「举起」这个更早、更本质的事实。
+var paper_lifted := false
 ## 本轮纸面名与系统名是否一致（叫号掷点写入）。红条「未发现身份不符」读它
 var name_match := true
 ## 取到的**真药**下标（M25 起形似药可取，取错不进这里）
@@ -68,6 +75,7 @@ func to_facts() -> Dictionary:
 		"picked": picked,
 		"delivered": delivered,
 		"id_checked": id_checked,
+		"paper_lifted": paper_lifted,
 		"name_match": name_match,
 		"intercepted": intercepted,
 		"picked_wrong": picked_wrong,
@@ -79,7 +87,7 @@ func to_facts() -> Dictionary:
 ## 本轮是否什么都没发生（复位后重建的记录就是这个状态）
 func is_empty() -> bool:
 	return not counseled and picked == 0 and not delivered \
-		and not id_checked and picked_correct.is_empty()
+		and not id_checked and not paper_lifted and picked_correct.is_empty()
 
 
 func _to_string() -> String:

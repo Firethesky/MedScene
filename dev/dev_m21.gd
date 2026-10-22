@@ -143,9 +143,10 @@ func _update_dbg() -> void:
 		+ "药盒 %d  形似药 %d\n" % [
 			(_station.call("drug_boxes") as Array).size(),
 			(_station.call("decoys") as Array).size()] \
-		+ "复盘：%s（漏项 %d / 灰色 %d）\n" % [
+		+ "复盘：%s（红 %d / 黄 %d / 绿 %d）\n" % [
 			"开" if bool(review.get("visible")) else "关",
-			int(review.call("violation_count")), int(review.call("covered_count"))] \
+			int(review.call("red_count")), int(review.call("yellow_count")),
+			int(review.call("green_count"))] \
 		+ "音效 %d 次\n" % AudioCue.total_plays() \
 		+ tail + "\n1–8 切步  G 告知轮  J 跳过轮  T 计时  P 截图"
 

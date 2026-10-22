@@ -119,11 +119,12 @@ func _check_wiring() -> void:
 	if ruleset == null:
 		return
 	_expect(bool(ruleset.call("is_valid")), "规则表有效")
-	_expect((ruleset.call("assessable") as Array).size() == 1, "1 条可评估规则")
-	_expect((ruleset.call("not_covered") as Array).size() == 2, "2 条未涉及规则")
-	# 灰色条目不可能被计入失误：evaluate 只遍历 ASSESSABLE（M13 的结构保证）
+	# M32：规则表从「1 可评估 + 2 灰」换成 6 条三色（需求 §5.1/§5.2）
 	var ids: Array = ruleset.call("ids")
-	_expect(ids.has("identity_check") and ids.has("drug_name_check"), "灰色两条 id 正确")
+	_expect(ids.size() == 6, "6 条三色规则", str(ids.size()))
+	_expect(ids.has("identity_match") and ids.has("id_checked")
+		and ids.has("drug_name_checked") and ids.has("wrong_drug")
+		and ids.has("missing_drug") and ids.has("counsel"), "六项 id 齐全", str(ids))
 
 	_expect(_rx != null, "处方已加载")
 	if _rx != null:
@@ -283,30 +284,36 @@ func _check_review_missing() -> void:
 	if not bool(_review.get("visible")):
 		return
 
-	_expect(int(_review.call("violation_count")) == 1, "漏项 1 条",
-		str(_review.call("violation_count")))
-	var v: Dictionary = _review.call("violation_at", 0)
-	_expect(String(v.get("id", "")) == "counsel_missing", "漏项 id = counsel_missing",
-		String(v.get("id", "")))
-	_expect(String(v.get("title", "")) == "未告知用药方法", "漏项标题不指向人",
-		String(v.get("title", "")))
+	# M32：六项逐条列出，三色标记
+	_expect(int(_review.call("row_count")) == 6, "六项逐条列出",
+		str(_review.call("row_count")))
+	_expect(int(_review.call("verdict_of", "counsel")) == 1, "未告知用法 → 黄",
+		str(_review.call("verdict_of", "counsel")))
+	_expect(int(_review.call("verdict_of", "missing_drug")) == 2,
+		"一盒没取就交付 → 缺药红", str(_review.call("verdict_of", "missing_drug")))
+	_expect(int(_review.call("verdict_of", "identity_match")) == 0,
+		"身份相符 → 绿", str(_review.call("verdict_of", "identity_match")))
 
-	# 正确做法必须是三药汇总 —— 否则这一页读完什么都没带走（DESIGN_V2 §M19 的取舍）
-	var correct := String(v.get("correct", ""))
+	# 黄条要带「正确做法」，而且必须是三药汇总 —— 否则这一页读完什么都没带走
+	var counsel_row: Dictionary = {}
+	for i in int(_review.call("row_count")):
+		var row: Dictionary = _review.call("row_at", i)
+		if String(row.get("id", "")) == "counsel":
+			counsel_row = row
+	_expect(String(counsel_row.get("title", "")) == "是否告知用法", "黄条标题不指向人",
+		String(counsel_row.get("title", "")))
+	var correct := String(counsel_row.get("correct", ""))
 	_expect(correct.contains("奥美拉唑") and correct.contains("布洛芬")
 		and correct.contains("阿莫西林"), "正确做法为三药汇总",
 		correct.replace("\n", " / "))
 
-	# 灰色两条始终显示，且不计入失误（④ 的结构保证：violation_count 仍是 1）
-	_expect(int(_review.call("covered_count")) == 2, "灰色 2 条",
-		str(_review.call("covered_count")))
-	var grey_ids: Array[String] = []
-	for i in int(_review.call("covered_count")):
-		grey_ids.append(String((_review.call("covered_at", i) as Dictionary).get("id", "")))
-	_expect(grey_ids.has("identity_check") and grey_ids.has("drug_name_check"),
-		"灰色条目为身份核对与药名核对", ", ".join(grey_ids))
-	_expect(not bool(_review.call("is_compliant")), "有漏项时不显示合规态")
-	_expect(String(_review.call("headline_text")).is_empty(), "合规横幅隐藏")
+	# 没有灰色条目（需求 §5.2）
+	var grey := 0
+	for i in int(_review.call("row_count")):
+		if int((_review.call("row_at", i) as Dictionary).get("verdict", -1)) < 0:
+			grey += 1
+	_expect(grey == 0, "没有灰色条目", "%d 行" % grey)
+	_expect(String(_review.call("headline_text")).is_empty(), "正常轮不显示拦截说明")
 
 	# 复盘期间的闸：无可用动作，屏幕上不该还飘着「按 F · xxx」
 	_expect((_director.call("allowed_actions") as Array).is_empty(), "复盘期间无可用动作")
@@ -342,14 +349,13 @@ func _check_review_compliant() -> void:
 	if not bool(_review.get("visible")):
 		return
 
-	_expect(int(_review.call("violation_count")) == 0, "无漏项",
-		str(_review.call("violation_count")))
-	_expect(bool(_review.call("is_compliant")), "处于合规态")
-	_expect(String(_review.call("headline_text")) == "本轮全部合规", "显示「本轮全部合规」",
+	# M32：没有「本轮全部合规」横幅 —— 全绿时也是 6 行，逐条列出
+	_expect(int(_review.call("row_count")) == 6, "第二轮同样列 6 行",
+		str(_review.call("row_count")))
+	_expect(int(_review.call("verdict_of", "counsel")) == 0, "告知过 → 第 6 项绿",
+		str(_review.call("verdict_of", "counsel")))
+	_expect(String(_review.call("headline_text")).is_empty(), "不显示「本轮全部合规」横幅",
 		String(_review.call("headline_text")))
-	# 合规时灰色段照常显示（需求 §5.3「始终显示」）
-	_expect(int(_review.call("covered_count")) == 2, "合规时灰色仍显示 2 条",
-		str(_review.call("covered_count")))
 
 
 # --------------------------------------------------- 复盘页 · 不自动关闭与收尾

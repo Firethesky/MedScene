@@ -259,6 +259,9 @@ var _review_opened_msec := 0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	EventBus.checklist_toggled.connect(_on_checklist_toggled)
+	# M32：复盘黄条「是否核对了患者姓名」读的是「举起过」，不是「放下过」——
+	# 拦截轮不会放下清单（举着纸发现名字不对，直接按喇叭）
+	EventBus.paper_lifted.connect(_on_paper_lifted)
 	# M12：R 键复位。演示现场讲错一步或想重来时用，不必重启程序
 	EventBus.reset_requested.connect(reset)
 	prescription = load(DEFAULT_RX_PATH) as Prescription
@@ -892,6 +895,11 @@ func _publish_prescription() -> void:
 		EventBus.toast.emit("处方数据缺失")
 		return
 	EventBus.prescription_updated.emit(prescription)
+
+
+## 举起清单 = 看过姓名（M32）。只记事实，不做判断
+func _on_paper_lifted() -> void:
+	_record.paper_lifted = true
 
 
 # ------------------------------------------------------------ 清单联动（T8.3）

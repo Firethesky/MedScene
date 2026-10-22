@@ -1,32 +1,34 @@
 class_name ReviewPanel
 extends Control
-## 本轮复盘页（M19 · T19.2）
+## 本轮复盘页（M19 建立 · M32 改为六项三色）
 ##
 ## 时机：回到待机之后（M14 定的），患者已离场、药盒已回柜、屏幕已复位。
 ## 数据：`EventBus.review_requested(record)` 送来**已定格**的 `RoundRecord`，
-## 规则表读 `Director.review_rules`（M13 的 `ReviewRuleSet`）。
+## 规则表读 `Director.review_rules`。
 ##
-## 本面板**不做任何判定**：漏项来自 `ruleset.evaluate(record.to_facts())`，
-## 灰色来自 `ruleset.not_covered()`。判定与展示分开，加一条规则不用碰这个文件。
+## **本面板不做任何判定**：行与颜色全部来自 `ruleset.rows(record)`。
+## 判定在 `ReviewRule.evaluate()`，文案在 `review_rules.tres`，这里只负责画。
 ##
-## 三类内容，两类样式：
-##   漏项  —— 红 ✗ + 标题 + 「正确做法」多行汇总（视觉强调）
-##   合规  —— 一行「本轮全部合规」（Ok 色）
-##   灰色  —— 「本演示未涉及」，暗色小字，**始终显示**（需求 §5.3）
+## 与 V2 的三处结构差别：
+##   1. **没有灰色条目**（需求 §5.2）。6 项全部是真实可做的动作，全部参与三色。
+##   2. **没有「本轮全部合规」横幅**。「逐条列全」意味着全绿时也是 6 行绿，
+##      横幅会把「列全」变成「一句结论」，观众看不到自己哪几项做对了。
+##   3. **拦截分支只列 2 项**（身份是否相符 / 是否核对姓名），
+##      并在标题下加一行「本轮因身份不符提前结束」。那四项本轮从未发生 ——
+##      标红是冤枉，标绿是撒谎。
 ##
 ## 「不判错」与「强调漏项」的张力用措辞化解（docs/CONTENT.md §4）：
-## 标题是「本轮复盘」不是「操作评价」，条目写「未告知用药方法」不是「你漏掉了」，
-## 结尾是「按 F 继续」不是分数。视觉强调与语气不惩罚并不矛盾。
+## 标题是「本轮复盘」不是「操作评价」，红条写「取药是否正确」不是「你取错了」，
+## 结尾是「按 F 继续」不是分数。
 
 @onready var _headline: Label = $Center/Card/Body/Headline
-@onready var _violations: VBoxContainer = $Center/Card/Body/Violations
-@onready var _covered: VBoxContainer = $Center/Card/Body/CoveredList
+@onready var _rows: VBoxContainer = $Center/Card/Body/Rows
 @onready var _continue: Button = $Center/Card/Body/Footer/ContinueBtn
 
 var _lock_held := false
 ## 渲染结果快照，供验收逐条比对（面板不重新求值，只读自己画过的东西）
-var _missing: Array[Dictionary] = []
-var _grey: Array[Dictionary] = []
+var _rendered: Array[Dictionary] = []
+var _intercept := false
 
 
 func _ready() -> void:
@@ -48,83 +50,56 @@ func _on_review_requested(record: Variant) -> void:
 
 func _render(record: Variant) -> void:
 	var ruleset: ReviewRuleSet = Director.review_rules
-	var facts: Dictionary = {}
-	if record != null and record.has_method("to_facts"):
-		facts = record.to_facts()
+	_clear(_rows)
+	_rendered.clear()
+	_intercept = record != null and bool(record.get("intercepted"))
 
-	_clear(_violations)
-	_clear(_covered)
-	_missing.clear()
-	_grey.clear()
-
-	# 漏项：只遍历 ASSESSABLE（`evaluate()` 内部保证），灰色条目不可能混进来
 	if ruleset != null:
-		for r in ruleset.evaluate(facts):
-			_missing.append({"id": r.id, "title": r.title, "correct": r.correct_action})
-		for r in ruleset.not_covered():
-			_grey.append({"id": r.id, "title": r.title, "correct": r.correct_action})
+		for row: Dictionary in ruleset.rows(record):
+			_rendered.append(row)
+			_rows.add_child(_build_row(row))
 
-	# 合规态：把第一段换成一行。灰色段照常显示（需求 §5.3「始终显示」）
-	_headline.visible = _missing.is_empty()
-	if _missing.is_empty():
-		_headline.text = "本轮全部合规"
-		_headline.theme_type_variation = "Ok"
-	# 分隔线：`Sep0` 在标题下、`Sep` 在灰色段前。
-	#
-	# 合规时藏掉 `Sep0` —— 否则「标题 / 分隔 / 一行合规 / 分隔 / 灰色」是
-	# 两个分隔线夹一行字，读起来是碎的。藏掉之后合规横幅紧贴标题，
-	# 读作「本轮复盘：本轮全部合规」，`Sep` 正好把结论与灰色段分开。
-	# 漏项时两条都留着：标题与漏项之间、漏项与灰色段之间各需要一次视觉断句。
-	($Center/Card/Body/Sep0 as HSeparator).visible = not _missing.is_empty()
-
-	for m in _missing:
-		_violations.add_child(_build_violation(m))
-	for g in _grey:
-		_covered.add_child(_build_covered(g))
+	# 拦截轮：标题下加一行说明。这不是「结论横幅」，是「本轮为什么只有两行」的解释
+	_headline.visible = _intercept
 
 
-func _build_violation(m: Dictionary) -> VBoxContainer:
+func _build_row(row: Dictionary) -> VBoxContainer:
 	var box := VBoxContainer.new()
-	box.name = "Violation_%s" % String(m.get("id", ""))
+	box.name = "Row_%s" % String(row.get("id", ""))
 	box.add_theme_constant_override("separation", 2)
 
-	var head := Label.new()
-	head.name = "Title"
-	head.text = "✗  %s" % String(m.get("title", ""))
-	head.theme_type_variation = "Danger"
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
 
-	var cap := Label.new()
-	cap.name = "CorrectLabel"
-	cap.text = "正确做法："
-	cap.theme_type_variation = "Caption"
-	box.add_child(cap)
+	# 标记（红 ✗ / 黄 ! / 绿 ✓）。用固定宽度的 Label 而不是图标：
+	# 三种符号在同一字体的同一列上，纵向扫读时对齐
+	var mark := Label.new()
+	mark.name = "Mark"
+	mark.text = String(row.get("mark", "·"))
+	mark.custom_minimum_size = Vector2(24, 0)
+	mark.add_theme_font_size_override("font_size", 22)
+	mark.add_theme_color_override("font_color", row.get("color", Color.WHITE))
+	head.add_child(mark)
 
-	# 三药汇总，一个 Label 装三行（`correct_action` 里就是换行分隔）。
-	# 拆成三个 Label 会让「三行是一个整体」这件事在节点结构上看不出来。
-	var body := Label.new()
-	body.name = "Correct"
-	body.text = String(m.get("correct", ""))
-	body.theme_type_variation = "Body"
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_constant_override("line_spacing", 6)
-	box.add_child(body)
+	var title := Label.new()
+	title.name = "Title"
+	title.text = String(row.get("title", ""))
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", row.get("color", Color.WHITE))
+	head.add_child(title)
+
+	# 正确做法只给非绿条目：绿条目展开「你刚做对的事该怎么做」，读起来像啰嗦
+	var verdict := int(row.get("verdict", 0))
+	if verdict != ReviewRule.Verdict.GREEN:
+		var cap := Label.new()
+		cap.name = "Correct"
+		cap.text = String(row.get("correct", ""))
+		cap.theme_type_variation = "Caption"
+		cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cap.custom_minimum_size = Vector2(640, 0)
+		box.add_child(cap)
 	return box
-
-
-## 灰色条目合并成一行：「· 身份核对 —— 真实药房发药前核对姓名、年龄与处方号」。
-##
-## 只显示标题太省，非专业观众不知道「身份核对」是什么意思；
-## 拆成两行又会把这一页撑成 100 字以上。一行折中，信息完整且不占版面。
-func _build_covered(g: Dictionary) -> Label:
-	var row := Label.new()
-	row.name = "Covered_%s" % String(g.get("id", ""))
-	var title := String(g.get("title", ""))
-	var correct := String(g.get("correct", ""))
-	row.text = "· %s —— %s" % [title, correct] if not correct.is_empty() else "· %s" % title
-	row.theme_type_variation = "Caption"
-	row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return row
 
 
 func _clear(box: Node) -> void:
@@ -139,33 +114,59 @@ func is_open() -> bool:
 	return visible
 
 
-func violation_count() -> int:
-	return _missing.size()
+func row_count() -> int:
+	return _rendered.size()
 
 
-func violation_at(index: int) -> Dictionary:
-	if index < 0 or index >= _missing.size():
+func row_at(index: int) -> Dictionary:
+	if index < 0 or index >= _rendered.size():
 		return {}
-	return _missing[index]
+	return _rendered[index]
 
 
-func covered_count() -> int:
-	return _grey.size()
+## 某一项的判定（按 id 取，不看顺序）。返回 -1 表示这一项本轮没显示
+func verdict_of(id: String) -> int:
+	for r in _rendered:
+		if String(r.get("id", "")) == id:
+			return int(r.get("verdict", -1))
+	return -1
 
 
-func covered_at(index: int) -> Dictionary:
-	if index < 0 or index >= _grey.size():
-		return {}
-	return _grey[index]
+func count_of(verdict: int) -> int:
+	var n := 0
+	for r in _rendered:
+		if int(r.get("verdict", -1)) == verdict:
+			n += 1
+	return n
 
 
-## 是否处于「本轮全部合规」态。等价于「一条漏项都没有」
-func is_compliant() -> bool:
-	return _missing.is_empty()
+func red_count() -> int:
+	return count_of(ReviewRule.Verdict.RED)
+
+
+func yellow_count() -> int:
+	return count_of(ReviewRule.Verdict.YELLOW)
+
+
+func green_count() -> int:
+	return count_of(ReviewRule.Verdict.GREEN)
+
+
+func is_intercept_round() -> bool:
+	return _intercept
 
 
 func headline_text() -> String:
 	return _headline.text if _headline.visible else ""
+
+
+## 页面上全部可见文字，供文案红线与「不出现分数」的反向断言
+func all_text() -> String:
+	var lines: Array[String] = []
+	for r in _rendered:
+		lines.append(String(r.get("title", "")))
+		lines.append(String(r.get("correct", "")))
+	return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ 关 / 锁

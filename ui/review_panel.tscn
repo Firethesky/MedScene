@@ -32,7 +32,7 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="Card" type="PanelContainer" parent="Center"]
-custom_minimum_size = Vector2(680, 0)
+custom_minimum_size = Vector2(720, 0)
 layout_mode = 2
 
 [node name="Body" type="VBoxContainer" parent="Center/Card"]
@@ -50,25 +50,13 @@ layout_mode = 2
 [node name="Headline" type="Label" parent="Center/Card/Body"]
 visible = false
 layout_mode = 2
-theme_type_variation = &"Ok"
-theme_override_font_sizes/font_size = 24
-text = "本轮全部合规"
+theme_type_variation = &"Warn"
+theme_override_font_sizes/font_size = 22
+text = "本轮因身份不符提前结束"
 
-[node name="Violations" type="VBoxContainer" parent="Center/Card/Body"]
+[node name="Rows" type="VBoxContainer" parent="Center/Card/Body"]
 layout_mode = 2
 theme_override_constants/separation = 10
-
-[node name="Sep" type="HSeparator" parent="Center/Card/Body"]
-layout_mode = 2
-
-[node name="CoveredTitle" type="Label" parent="Center/Card/Body"]
-layout_mode = 2
-theme_type_variation = &"Caption"
-text = "本演示未涉及（灰）"
-
-[node name="CoveredList" type="VBoxContainer" parent="Center/Card/Body"]
-layout_mode = 2
-theme_override_constants/separation = 4
 
 [node name="Footer" type="VBoxContainer" parent="Center/Card/Body"]
 layout_mode = 2
