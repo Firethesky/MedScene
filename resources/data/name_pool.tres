@@ -10,29 +10,29 @@ given_names = PackedStringArray("志远", "建国", "秀英", "桂芳", "伟", "
 model_bands = Array[Dictionary]([{
 "age_max": 80,
 "age_min": 60,
-"label": "老年"
+"label": "elder_Female_A"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "casual_Female_G"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "casual_Female_K"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "casual_Male_G"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "casual_Male_K"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "Doctor_Male_B"
 }, {
 "age_max": 65,
 "age_min": 18,
-"label": "成年"
+"label": "police_Female_A"
 }])

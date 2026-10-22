@@ -2,7 +2,7 @@ extends SceneTree
 ## M9 验收检查：患者演出与循环
 ##
 ## 验收项（DESIGN M9）：
-##   1. 患者沿固定世界路径滑入至窗口前，全程无骨骼动画、无姿势变化
+##   1. 患者沿固定世界路径滑入至窗口前（M30 起站立时有 gltf 循环动画）
 ##   2. 停留期间完全静止
 ##   3. 滑出后模型与碰撞被正确移除
 ##   4. 连续 3 轮不出现模型叠加
@@ -130,53 +130,59 @@ func _check_wiring() -> void:
 	_expect(int(_stage.call("actor_count")) == 0, "初始没有患者")
 
 
-# ------------------------------------------------------------------ 变体（T9.3）
+# ------------------------------------------------------------ 模型（M30 改写）
 
+## V2 这里验的是「3 个程序化变体只换配色与身高、无骨骼、无面部」。
+## M30 换成了 7 个 gltf 成品角色，三条断言全部反转：
+##   - 变体表 → `patient_models.tres`（7 条）
+##   - 无骨骼 → **必须有** Skeleton3D 与 AnimationPlayer，且动画在播
+##   - 无面部 → **必须有**面部（需求 §7.3 明确采用成品模型自带面部）
 func _check_variants() -> void:
-	print("[变体] T9.3 三个变体只换配色与身高")
-	var actor_consts: Dictionary = _actor_constants()
-	var variants: Array = actor_consts.get("VARIANTS", [])
-	_expect(variants.size() == 3, "变体表 3 条", str(variants.size()))
-
+	print("[模型] M30：7 个 gltf 角色，每个只显示 1 副骨架")
 	var packed: PackedScene = load(ACTOR_PATH)
-	var coats: Array[Color] = []
-	var heights: Array[float] = []
-	var skeleton_free := true
-	var face_free := true
+	var ids: Array[String] = []
+	var with_anim := 0
+	var single := 0
+	var faces := 0
 
-	for v in variants.size():
+	for v in 7:
 		var a: Node3D = packed.instantiate() as Node3D
 		a.call("configure", v)
 		root.add_child(a)
 		await process_frame
 
-		var torso: Node = a.get_node_or_null("Model/Torso")
-		if torso == null:
-			_expect(false, "变体 %d 有躯干" % (v + 1))
-			a.queue_free()
-			continue
-		var mat: StandardMaterial3D = torso.get("material_override")
-		coats.append(mat.albedo_color)
-		heights.append((a.get_node("Model") as Node3D).scale.y)
-
-		for c in _all_descendants(a):
-			if c is Skeleton3D or c is AnimationPlayer:
-				skeleton_free = false
-			var n := String(c.name).to_lower()
-			for bad in ["face", "eye", "mouth", "nose"]:
-				if n.contains(bad):
-					face_free = false
+		ids.append(String(a.call("get_model_id")))
+		if int(a.call("visible_rig_count")) == 1:
+			single += 1
+		var ap: AnimationPlayer = a.call("anim_player")
+		if ap != null and ap.is_playing():
+			with_anim += 1
+		# 面部：头部是**骨骼**不是节点（网格统一叫 Object_N），
+		# 所以查骨架里的 head 骨 —— 有头骨就有头部蒙皮几何
+		if _has_head_bone(a):
+			faces += 1
 		a.queue_free()
 		await process_frame
 
-	_expect(coats.size() == 3, "三个变体都能构建", str(coats.size()))
-	if coats.size() == 3:
-		_expect(coats[0] != coats[1] and coats[1] != coats[2] and coats[0] != coats[2],
-			"外套配色互不相同")
-		_expect(heights[0] != heights[1] and heights[1] != heights[2],
-			"身高系数互不相同", str(heights))
-	_expect(skeleton_free, "无 Skeleton3D / AnimationPlayer（无骨骼动画）")
-	_expect(face_free, "无面部节点（face/eye/mouth/nose）")
+	_expect(ids.size() == 7, "7 个角色都能构建", str(ids.size()))
+	var uniq := {}
+	for id: String in ids:
+		uniq[id] = true
+	_expect(uniq.size() == ids.size(), "7 个角色互不相同", str(ids))
+	_expect(not ids.has("little_boy_B"), "不含 little_boy_B", str(ids))
+	_expect(single == 7, "每个角色只显示 1 副骨架（其余 7 个不可见）", "%d / 7" % single)
+	_expect(with_anim == 7, "每个角色的站立动画都在播", "%d / 7" % with_anim)
+	_expect(faces == 7, "每个角色都有头部几何（成品模型自带面部）", "%d / 7" % faces)
+
+
+func _has_head_bone(actor: Node) -> bool:
+	for c in _all_descendants(actor):
+		if c is Skeleton3D:
+			var sk := c as Skeleton3D
+			for b in sk.get_bone_count():
+				if sk.get_bone_name(b).to_lower().contains("head"):
+					return true
+	return false
 
 
 func _actor_constants() -> Dictionary:
@@ -213,10 +219,11 @@ func _check_slide_in() -> void:
 	_expect(t > 0.05 and t < 0.95, "中途确实在移动", "t=%.2f" % t)
 	_expect(on_line, "中途点落在线段上（无侧移）")
 
-	# 朝向：略侧于正面，不是正对
+	# 朝向：M30 起 gltf 角色的正面是 +Z，`facing_deg` 直接就是「相对正面的偏角」
+	# （V2 的 196° 是给正面朝 −Z 的程序化人形用的，那个基准已经不存在了）
 	var yaw: float = actor.rotation_degrees.y
-	var off: float = absf(fposmod(yaw - 180.0, 360.0))
-	_expect(off >= 8.0 and off <= 45.0, "朝向侧开 8°–45°（避开面部正对）", "%.1f°" % off)
+	var off: float = absf(fposmod(yaw + 180.0, 360.0) - 180.0)
+	_expect(off <= 30.0, "朝向在正面 ±30° 内（不背对玩家）", "%.1f°" % off)
 
 	await _wait_until(func() -> bool: return bool(_stage.call("is_arrived")), 4000)
 	_expect(actor.global_position.distance_to(stop) < EPS, "终点 = PatientStop",

@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M29 完成，余 M30–M33）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M30 完成，余 M31–M33）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -516,7 +516,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M20 | 音效：4 个步骤级提示音 + `AudioCue` + F4 静音 | 69 | `docs/AUDIO.md` |
 | M21 | 集成验收：需求 §11 十条 + 三轮彩排 + 讲稿 v2 | 59 | `docs/ACCEPTANCE.md` |
 
-> 回归命令（**M1–M29 共 29 个脚本、1405 项断言**；用并行运行器约 72 s，串行约 5.5 min）：
+> 回归命令（**M1–M30 共 30 个脚本、1482 项断言**；用并行运行器约 74 s，串行约 5.5 min）：
 > ```bash
 > python dev/tools/verify_all.py          # 全部，8 并发，逐条出进度，单脚本 120 s 超时
 > python dev/tools/verify_all.py 8 10 22  # 只跑指定模块
@@ -693,7 +693,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M26 | 喇叭：一次点击拦截 + 交付前告知（字幕 + 两条电子音） | 51 | ✅ 完成 | `docs/AUDIO.md` §2 |
 | M27 | 扫描打包：三段动画 + 纸袋 + 缺药也能完成 | 35 | ✅ 完成 | `docs/ACTION.md` §5.6 |
 | M28 | 显示器 8 态（`step_changed` 驱动）+ 面片贴合 + 右侧墙警示牌 | 58 | ✅ 完成 | `docs/UI.md` §6 |
-| M30 | 患者模型接入 | — | 未开工 | — |
+| M30 | 7 个 gltf 角色接入（偏移/朝向补偿表 + 站立循环 + 身高胶囊） | 83 | ✅ 完成 | `docs/PATIENT.md` §2 |
 | M31 | 音效扩展 | — | 未开工 | — |
 | M32 | 复盘三色化 | — | 未开工 | — |
 | M33 | 集成验收与交付 | — | 未开工 | — |
@@ -742,6 +742,17 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    喇叭只出非语义电子音，说了什么由字幕表达；字幕与 toast 是两条通道。
 4. **两条新音效**：`counsel`（下行两音，广播）/ `intercept`（高频三连，劝离）。
    判据是过零率比值 ≥ 1.25（实测约 2×）+ 时长差；两条都 ≤ 600 ms。
+
+**M30 改变了四件事**：
+
+1. **患者不再是程序化人形**：换成 `low_poly_people/scene.gltf` 的 7 个角色，
+   整套实例化后只显示选中的 1 个（其余 7 副骨架 + 配件全部隐藏），站立循环 `Take 001`。
+2. **新增 `resources/data/patient_models.tres`**：每条 `{id, node_path, offset_x, offset_z,
+   yaw_offset, height}`，由 `dev/tools/measure_patient.gd -- --write` 从骨骼量出。
+   **第 0 条必须是老年**（下标与 `NamePool.model_bands` 一一对应）。
+3. **`facing_deg` 196° → 8°**：gltf 角色正面朝 +Z。角色自带偏航由 `yaw_offset` 抵消。
+4. **`PatientStage` 不再自己轮换角色**：模型下标读 `Director.identity.model_index`
+   （与姓名独立掷出）；`debug_spawn(i)` 仍可强制指定。
 
 **M28 改变了四件事**：
 

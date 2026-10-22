@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="PatientModelSet" format=3]
+
+[ext_resource type="Script" path="res://resources/data/patient_model.gd" id="1_ldeh3"]
+[ext_resource type="Script" path="res://resources/data/patient_model_set.gd" id="2_34k60"]
+
+[sub_resource type="Resource" id="Resource_avopc"]
+script = ExtResource("1_ldeh3")
+id = "elder_Female_A"
+node_path = "rig_CharRoot005"
+offset_x = -2.0724273
+offset_z = -0.3341163
+yaw_offset = 22.840156689292137
+height = 1.6067775774002075
+
+[sub_resource type="Resource" id="Resource_atyme"]
+script = ExtResource("1_ldeh3")
+id = "casual_Female_G"
+node_path = "rig_CharRoot"
+offset_x = 2.2354947328567505
+offset_z = -0.27470744
+yaw_offset = -32.84033446900685
+height = 1.7314319896697998
+
+[sub_resource type="Resource" id="Resource_areiy"]
+script = ExtResource("1_ldeh3")
+id = "casual_Female_K"
+node_path = "rig_CharRoot001"
+offset_x = 0.8111042
+offset_z = 0.26021264493465424
+yaw_offset = -12.149359808935113
+height = 1.7145792531967163
+
+[sub_resource type="Resource" id="Resource_8msyi"]
+script = ExtResource("1_ldeh3")
+id = "casual_Male_G"
+node_path = "rig_CharRoot002"
+offset_x = -1.025887906551361
+offset_z = 0.2806274741888046
+yaw_offset = 1.1479931192057675
+height = 1.8365084218978882
+
+[sub_resource type="Resource" id="Resource_t6c3h"]
+script = ExtResource("1_ldeh3")
+id = "casual_Male_K"
+node_path = "rig_CharRoot003"
+offset_x = 1.8348458
+offset_z = 0.3122674971818924
+yaw_offset = -16.024352143834083
+height = 1.6967598485946656
+
+[sub_resource type="Resource" id="Resource_sru38"]
+script = ExtResource("1_ldeh3")
+id = "Doctor_Male_B"
+node_path = "rig_CharRoot004"
+offset_x = 1.2497929
+offset_z = -0.9666821658611298
+yaw_offset = -90.08346400835187
+height = 1.690968542098999
+
+[sub_resource type="Resource" id="Resource_m1mfg"]
+script = ExtResource("1_ldeh3")
+id = "police_Female_A"
+node_path = "rig_CharRoot007"
+offset_x = -1.309977114200592
+offset_z = -1.0307349562644958
+yaw_offset = 88.49026630177983
+height = 1.7255536603927613
+
+[resource]
+resource_name = "patient_models"
+script = ExtResource("2_34k60")
+models = Array[ExtResource("1_ldeh3")]([SubResource("Resource_avopc"), SubResource("Resource_atyme"), SubResource("Resource_areiy"), SubResource("Resource_8msyi"), SubResource("Resource_t6c3h"), SubResource("Resource_sru38"), SubResource("Resource_m1mfg")])

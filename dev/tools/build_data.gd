@@ -40,14 +40,17 @@ const GIVEN_NAMES := [
 ##
 ## 7 个模型对应 low_poly_people 的 7 个角色；下标 0 取老年带，其余 18–65。
 ## M30 量出角色后，这里只改 `label`，顺序必须与 `patient_models.tres` 一致。
+## 顺序与 `resources/data/patient_models.tres` **一一对应**（M30 起 label 写角色名）。
+## 第 0 条必须是老年：`Director.roll_identity()` 用 `model_index` 取年龄带，
+## 两个表的顺序错位会让 25 岁的人长着一张 70 岁的脸。
 const MODEL_BANDS := [
-	{"label": "老年", "age_min": 60, "age_max": 80},
-	{"label": "成年", "age_min": 18, "age_max": 65},
-	{"label": "成年", "age_min": 18, "age_max": 65},
-	{"label": "成年", "age_min": 18, "age_max": 65},
-	{"label": "成年", "age_min": 18, "age_max": 65},
-	{"label": "成年", "age_min": 18, "age_max": 65},
-	{"label": "成年", "age_min": 18, "age_max": 65},
+	{"label": "elder_Female_A", "age_min": 60, "age_max": 80},
+	{"label": "casual_Female_G", "age_min": 18, "age_max": 65},
+	{"label": "casual_Female_K", "age_min": 18, "age_max": 65},
+	{"label": "casual_Male_G", "age_min": 18, "age_max": 65},
+	{"label": "casual_Male_K", "age_min": 18, "age_max": 65},
+	{"label": "Doctor_Male_B", "age_min": 18, "age_max": 65},
+	{"label": "police_Female_A", "age_min": 18, "age_max": 65},
 ]
 
 ## 3 组真实常见药名 + 规格。

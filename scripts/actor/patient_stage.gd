@@ -22,9 +22,12 @@ const ACTOR_PATH := "res://scenes/patient_actor.tscn"
 @export var slide_in_time := 1.8
 @export var slide_out_time := 1.5
 
-## 朝向（度）。180 = 正对药师；再转 16° 让身体略侧，
-## 相机看到的是 3/4 侧面而不是正面 —— 配合「不建面部」，这是成本最低的规避方式。
-@export var facing_deg := 196.0
+## 基础朝向（度）。**0 = 正对药师**（+Z），再转 8° 让身体略侧。
+##
+## M30 起角色的初始朝向由 `patient_models.tres` 的 `yaw_offset` 逐角色抵消，
+## 这里只表达「整体站姿偏一点」：V2 的 196° 是给程序化人形用的（它的正面朝 −Z），
+## gltf 角色的正面朝 +Z，写 196° 会让所有人背对窗口。
+@export var facing_deg := 8.0
 
 ## 滑出时越过入口继续走的距离，避免「滑回起点再凭空消失」
 @export var exit_offset := Vector3(1.6, 0.0, 0.0)
@@ -44,6 +47,7 @@ var _leaving := false
 var _variant := 0
 var _entry := Vector3.ZERO
 var _stop := Vector3.ZERO
+var _force_variant := false
 var _guidance_on := false
 var _guidance_side := 0
 
@@ -125,7 +129,7 @@ func _spawn() -> void:
 
 	var a: PatientActor = packed.instantiate() as PatientActor
 	a.name = "PatientActor"
-	a.configure(_variant)
+	a.configure(_pick_model_index())
 	add_child(a)
 	a.global_position = _entry
 	a.rotation_degrees.y = facing_deg
@@ -138,8 +142,22 @@ func _spawn() -> void:
 	_emit_guidance(false, 0)
 	a.slide_in(_entry, _stop, slide_in_time)
 
+	# 兜底轮换只用于「没有身份」的调试场景（debug_spawn / 直接跳步）：
+	# 正式流程里角色由 Director 在 CALL 时掷出，与姓名各自独立（需求 §7.3）
 	if cycle_variants:
-		_variant = (_variant + 1) % PatientActor.VARIANTS.size()
+		_variant = (_variant + 1) % maxi(PatientActor.model_count(), 1)
+
+
+## 本轮该用哪个角色。**正式路径只认 `Director.identity.model_index`** ——
+## 角色与姓名在 M23 的掷点里各自独立抽，PatientStage 不再自己轮换
+## （自己轮换会让「模型与姓名独立」变成「模型与轮次绑定」，10 轮内就会出现固定配对）。
+func _pick_model_index() -> int:
+	if _force_variant:
+		return _variant
+	var ident: RoundIdentity = Director.identity
+	if ident != null and ident.is_valid():
+		return ident.model_index
+	return _variant
 
 
 func _on_actor_arrived() -> void:
@@ -202,12 +220,17 @@ func actor_count() -> int:
 	return n
 
 
-## 仅验收场景与调试使用：不走流程，直接让指定变体入场。
+## 仅验收场景与调试使用：不走流程，直接让指定角色入场。
 ## 业务代码不得调用 —— 它绕过了 Director 的步骤门禁。
+##
+## v ≥ 0 时**强制**用这个角色（`_pick_model_index()` 会优先读 `_variant`，
+## 因为此时 `Director.identity` 可能还停在上一轮的身份上）
 func debug_spawn(v: int = -1) -> void:
 	if v >= 0:
-		_variant = posmod(v, PatientActor.VARIANTS.size())
+		_variant = posmod(v, maxi(PatientActor.model_count(), 1))
+		_force_variant = true
 	_spawn()
+	_force_variant = false
 
 
 ## 仅验收场景与调试使用：立刻让当前患者离场

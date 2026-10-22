@@ -155,8 +155,13 @@ func _check_dof() -> void:
 	_expect(blurred == 0, "四个交互锚点都在 far 之内（不被虚化）", "最近 %.2f m" % nearest)
 
 
+## M30 改写了这一段：V2 验的是「程序化人形的衣着件补全、仍不建面部」，
+## 现在角色是 gltf 成品模型，两条都反转 ——
+##   · 衣着/发型由贴图表达，不再是 Collar/Placket/Lapel 这些盒体；
+##   · 面部**必须有**（需求 §7.3 明确采用成品模型自带面部）。
+## 保留下来的契约只有一条：DOF 下角色不能糊成一块纯色（等价于「有贴图」）。
 func _check_patient() -> void:
-	print("[患者] 衣着细节补全，且「不建面部」仍然成立")
+	print("[患者] gltf 角色：有贴图、有骨架、只显示一个")
 	var packed: PackedScene = load(ACTOR_PATH)
 	var a: Node3D = packed.instantiate() as Node3D
 	root.add_child(a)
@@ -168,30 +173,38 @@ func _check_patient() -> void:
 		a.queue_free()
 		return
 
-	# 新增的衣着件：至少各一件
-	var wanted: Array[String] = ["Collar", "Placket", "Lapel", "Pocket", "Cuff",
-		"HairMass", "HairSide", "HairFringe"]
-	for w in wanted:
-		var n := _count_prefix(model, w)
-		_expect(n >= 1, "有衣着/发型件 %s" % w, "x%d" % n)
+	_expect(int(a.call("visible_rig_count")) == 1, "只显示 1 个角色",
+		str(int(a.call("visible_rig_count"))))
 
-	_expect(_count_prefix(model, "Lapel") == 2, "左右翻领各一",
-		str(_count_prefix(model, "Lapel")))
-	_expect(_count_prefix(model, "Cuff") == 2, "左右袖口各一",
-		str(_count_prefix(model, "Cuff")))
-
-	# 红线：仍然不得出现面部节点。DOF 是第二道保险，不是唯一手段
-	var bad := ""
+	var skel: Skeleton3D = null
+	var textured := 0
+	var meshes := 0
 	for c in _all_descendants(a):
-		var n := String(c.name).to_lower()
-		for b in ["face", "eye", "mouth", "nose"]:
-			if n.contains(b):
-				bad = String(c.name)
-	_expect(bad == "", "子树内无面部节点", bad)
+		if c is Skeleton3D and skel == null:
+			skel = c as Skeleton3D
+		if c is MeshInstance3D:
+			meshes += 1
+			var mi := c as MeshInstance3D
+			var mat: Material = mi.material_override
+			if mat == null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				mat = mi.mesh.surface_get_material(0)
+			if mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture != null:
+				textured += 1
+	_expect(skel != null, "角色带骨架（站立动画的前提）")
+	_expect(meshes >= 1, "角色有网格", "x%d" % meshes)
+	_expect(textured >= 1, "角色材质带贴图（DOF 下不会糊成纯色块）", "x%d" % textured)
 
-	# 身高契约不变（M9 的锚点按 1.70 m 标定）
-	var torso: Node = model.get_node_or_null("Torso")
-	_expect(torso != null and torso.get("material_override") != null, "Model/Torso 与材质仍在")
+	# 面部：M30 起允许且要求 —— 有 head 骨即有头部蒙皮
+	var has_head := false
+	if skel != null:
+		for b in skel.get_bone_count():
+			if skel.get_bone_name(b).to_lower().contains("head"):
+				has_head = true
+	_expect(has_head, "有头部骨骼（成品模型自带面部）")
+
+	# 身高契约：M9 的头部判定按角色身高算，7 个角色都在 1.55–1.85 m
+	var h := float(a.call("get_height"))
+	_expect(h >= 1.55 and h <= 1.85, "身高在 1.55–1.85 m", "%.3f" % h)
 	a.queue_free()
 
 

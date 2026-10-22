@@ -1,76 +1,58 @@
 class_name PatientActor
 extends Node3D
-## 患者演员（M9 · T9.1–T9.3）
+## 患者演员（M9 建立 · M30 换成 gltf 角色）
 ##
-## 需求 3.3 的硬约束：静态模型，全程无骨骼动画、无姿势变化。
-## 所以这个类里**没有** AnimationPlayer，也没有任何逐帧动画 —— 它只会平移，
-## 而且平移由 PatientStage 决定起止点与时长。
+## 需求 §7.3：7 个成品角色（排除 `little_boy_B`）、站立循环 `Take 001`、
+## 模型与姓名各自独立随机、采用模型自带面部。
 ##
-## 关于模型（T9.1 的「选型」）：
-##   本项目没有原创建模能力，assets/models 为空，M9 开工时也没有可用网络拉 CC0 资产。
-##   因此用程序化低多边形人形：胶囊四肢 + 盒状躯干 + 球状头，**不建面部**。
-##   这不是妥协，是取舍 —— 1 m 距离下，一张粗糙的脸比一张没有的脸更容易被审视出问题
-##   （需求 §9 风险表第 1 条）。M11 再用 DOF 与构图弱化，若届时有正式模型，
-##   只需替换 _rebuild() 里的几何生成，滑入滑出与变体契约都不动。
+## **M30 推翻了 V2 的两条约束**：
+##   ① 「静态模型、全程无骨骼动画」→ 站立时循环 `Take 001`（移动仍是整体位移，不做行走动画）；
+##   ② 「不建面部」→ 用成品模型自带的面部。
 ##
-## 三个变体只换配色、发型与身高，不换拓扑 —— 观众看到的是「不同的人」，
-## 而不是「同一个方块换了个颜色」。
+## 三件事必须一起做，少一件都不成立：
+##   1. **可见性隔离**：动画有 444 条轨道，同时驱动 8 副骨架。不隐藏其余 7 个，
+##      观众会看到 8 个人一起呼吸（资产是「8 个人并排站」的布局）。
+##   2. **水平补偿**：8 个角色的脚中心横跨 −2.24 … +2.07 m。不补偿就会站到窗口外。
+##      补偿量来自 `patient_models.tres`（由 `dev/tools/measure_patient.gd` 量出）。
+##   3. **朝向补偿**：各角色的初始偏航从 −87.8° 到 +77.2°。不补偿有人会背对玩家。
+##
+## 补偿的层级：`_spin`（朝向）在外、`_shift`（水平）在内。
+## 顺序不能反 —— 先平移再旋转，旋转中心才是「脚中心」；反过来旋转中心会偏到资产原点，
+## 角色会绕着一个看不见的点甩出去。
+##
+## 关于根位移：`Take 001` 在 `rig_CharRoot*` 上没有 translation 轨道，
+## 骨盆位移幅度约 2 cm（呼吸），10 个循环不会走偏（`verify_m30` 有一条断言盯着）。
 
 signal arrived
 signal departed
 
-## 身高基准（米）。视点 1.20 m 坐姿，患者 1.70 m 站立时，
-## 窗口台面 1.00 m 之上正好露出胸腹与头部。
-const BASE_HEIGHT := 1.70
+## 角色资产（整套 8 个角色，运行时只显示 1 个）
+const MODEL_SCENE := "res://resources/models/low_poly_people/scene.gltf"
+## 接入表（7 条，顺序与 `NamePool.model_bands` 一致）
+const MODELS_PATH := "res://resources/data/patient_models.tres"
+## 站立循环动画名（资产里只有这一条）
+const ANIM_NAME := "Take 001"
+## rig 节点名前缀：8 个角色各有一个
+const RIG_PREFIX := "rig_CharRoot"
 
-## 三个变体：外套 / 裤装 / 头发 / 肤色 / 身高系数 / 是否长发 / 围巾色
-##
-## 配色刻意比现实里"深色外套"亮一档：患者站在深蓝色背景墙前，
-## 首版用 (0.24,0.31,0.42) 的藏青，在 2.8 m 外几乎与墙融成一片，
-## 只剩一个头和一块深色块 —— 那不是"低调"，那是看不清。
-##
-## M11 的修正：肤色整体压暗一档（0.87 → 0.82 起），头发从"顶盖"补成"包住后脑与两侧"。
-## 原因很直接 —— DOF 会把 2.8 m 处的一切糊开，糊开之后只剩**明度块**：
-## 一块过亮的脸会变成画面里最抢眼的白色圆斑，而补全的头发能把这块亮斑切成两半。
-## 围巾 alpha = 0 表示不戴，用它做第三个变体的辨识点，成本只有两个盒体。
-const VARIANTS: Array[Dictionary] = [
-	{
-		"coat": Color(0.40, 0.48, 0.60),   # 藏青外套
-		"pants": Color(0.22, 0.23, 0.26),
-		"hair": Color(0.11, 0.09, 0.08),
-		"skin": Color(0.82, 0.68, 0.58),
-		"height_scale": 1.00,
-		"long_hair": false,
-		"scarf": Color(0, 0, 0, 0),
-	},
-	{
-		"coat": Color(0.74, 0.68, 0.57),   # 米色风衣
-		"pants": Color(0.30, 0.30, 0.32),
-		"hair": Color(0.22, 0.15, 0.11),
-		"skin": Color(0.80, 0.65, 0.55),
-		"height_scale": 0.97,
-		"long_hair": true,
-		"scarf": Color(0.58, 0.44, 0.40),
-	},
-	{
-		"coat": Color(0.42, 0.55, 0.46),   # 墨绿夹克
-		"pants": Color(0.46, 0.42, 0.35),
-		"hair": Color(0.09, 0.09, 0.10),
-		"skin": Color(0.86, 0.72, 0.62),
-		"height_scale": 0.94,
-		"long_hair": false,
-		"scarf": Color(0.24, 0.28, 0.36),
-	},
-]
+## 缓存：一轮一次实例化 5.7 MB 资产太浪费，PackedScene 与数据表各存一份静态
+static var _scene_cache: PackedScene
+static var _set_cache: PatientModelSet
 
-## 当前变体下标
-var variant := 0
+## 当前角色下标（= `Director.identity.model_index`）
+var model_index := 0
+## 当前角色 id（验收与调试读它）
+var model_id := ""
+## 当前角色身高（米）。胶囊体与「头部屏幕位置」都按它算
+var height := 1.70
 
-var _model: Node3D
+var _model_root: Node3D
+var _spin: Node3D
+var _shift: Node3D
+var _anim: AnimationPlayer
 var _body: StaticBody3D
 var _tween: Tween
 var _built := false
-var _mat_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -78,22 +60,43 @@ func _ready() -> void:
 	_rebuild()
 
 
-## 切换变体。可以在 add_child 之前或之后调用，两种顺序都安全。
-func configure(v: int) -> void:
-	variant = posmod(v, VARIANTS.size())
+## 切换角色。可以在 add_child 之前或之后调用，两种顺序都安全
+## （`PatientStage._spawn()` 是先在树外 configure、再入树）。
+func configure(index: int) -> void:
+	model_index = index
 	if _built:
 		_rebuild()
 
 
-## 头部世界坐标，供 PatientStage 判断「患者在不在画面里」
+## 头部世界坐标，供 PatientStage 判断「患者在不在画面里」。
+## 取身高上方 8 cm —— 比头顶略低，落在额头位置，投影判定更稳
 func get_head_position() -> Vector3:
-	var s := float(VARIANTS[variant].get("height_scale", 1.0))
-	return global_position + Vector3(0.0, BASE_HEIGHT * s - 0.08, 0.0)
+	return global_position + Vector3(0.0, height - 0.08, 0.0)
+
+
+# ------------------------------------------------------------------ 数据
+
+static func model_set() -> PatientModelSet:
+	if _set_cache == null:
+		_set_cache = load(MODELS_PATH) as PatientModelSet
+	return _set_cache
+
+
+static func model_scene() -> PackedScene:
+	if _scene_cache == null:
+		_scene_cache = load(MODEL_SCENE) as PackedScene
+	return _scene_cache
+
+
+## 可用的角色数（0 表示数据缺失，`_spawn()` 会拒生成）
+static func model_count() -> int:
+	var s := model_set()
+	return s.count() if s != null else 0
 
 
 # ------------------------------------------------------------------ 滑入滑出
 
-## 世界空间滑入。不做骨骼动画，只平移整棵子树。
+## 世界空间滑入。不做行走动画，只平移整棵子树。
 func slide_in(from: Vector3, to: Vector3, duration: float) -> void:
 	_kill_tween()
 	global_position = from
@@ -131,92 +134,106 @@ func _kill_tween() -> void:
 	_tween = null
 
 
-# -------------------------------------------------------------------- 几何
+# ------------------------------------------------------------------ 构建
 
 func _rebuild() -> void:
-	if _model != null and is_instance_valid(_model):
-		_model.queue_free()
-	_model = Node3D.new()
-	_model.name = "Model"
-	add_child(_model)
+	_clear_model()
 
-	var v: Dictionary = VARIANTS[variant]
-	var coat: Color = v["coat"]
-	var pants: Color = v["pants"]
-	var hair: Color = v["hair"]
-	var skin: Color = v["skin"]
-	var s := float(v["height_scale"])
-	_model.scale = Vector3(s, s, s)
+	var set := model_set()
+	var rec: PatientModel = set.model_at(model_index) if set != null else null
+	if rec == null:
+		push_error("[M30] 角色表为空或第 %d 条缺失" % model_index)
+		return
 
-	# 腿：从脚底 (y=0) 到髋 (y=0.78)
-	for side in [-1.0, 1.0]:
-		_capsule(_model, "Leg", 0.075, 0.78, Vector3(0.085 * side, 0.39, 0.0), pants)
+	model_id = rec.id
+	height = rec.height
 
-	# 躯干：0.78 → 1.42
-	_box(_model, "Torso", Vector3(0.34, 0.64, 0.21), Vector3(0.0, 1.10, 0.0), coat)
-	# 髋部过渡，避免躯干与腿之间出现硬缝
-	_box(_model, "Hip", Vector3(0.30, 0.10, 0.19), Vector3(0.0, 0.80, 0.0), pants)
+	var packed := model_scene()
+	if packed == null:
+		push_error("[M30] 无法加载 %s" % MODEL_SCENE)
+		return
 
-	# 肩与手臂：从 1.38 垂到 0.82
-	# 手臂比外套暗一档：同色时手臂与躯干在 2.8 m 外会糊成一块矩形，
-	# 有了这层明度差，剪影才读得出「人」而不是「纸板」
-	var arm_color: Color = coat.darkened(0.18)
-	for side in [-1.0, 1.0]:
-		_sphere(_model, "Shoulder", 0.092, Vector3(0.175 * side, 1.36, 0.0), coat)
-		var arm := _capsule(_model, "Arm", 0.055, 0.58, Vector3(0.225 * side, 1.10, 0.0), arm_color)
-		# 双臂微微外张，避免与躯干共面产生的「纸片感」
-		arm.rotation_degrees.z = -5.0 * side
-		# 袖口：手臂末端的深色收口。没有它，手臂是一条到手的圆柱。
-		# 名字必须带左右后缀：同名兄弟节点会被 Godot 改成 "@Cuff@2"，
-		# 之后任何按名字查节点的代码（含验收）都会漏掉一个
-		_cylinder(_model, "Cuff" + _side_tag(side), 0.060, 0.055,
-			Vector3(0.225 * side, 0.845, 0.0), coat.darkened(0.30))
+	# 层级：Model → Spin（朝向）→ Shift（水平）→ gltf
+	# 先平移再旋转，旋转中心才是脚中心（见文件头）
+	_model_root = Node3D.new()
+	_model_root.name = "Model"
+	add_child(_model_root)
 
-	# 颈与头：头中心 1.575，顶 1.696 ≈ BASE_HEIGHT
-	_cylinder(_model, "Neck", 0.045, 0.10, Vector3(0.0, 1.45, 0.0), skin)
-	var head := _sphere(_model, "Head", 0.105, Vector3(0.0, 1.575, 0.0), skin)
-	head.scale = Vector3(1.0, 1.15, 1.05)
+	_spin = Node3D.new()
+	_spin.name = "Spin"
+	_spin.rotation_degrees.y = rec.yaw_offset
+	_model_root.add_child(_spin)
 
-	# 衣领 + 前襟 + 翻领 + 胸袋（T11.1 的「衣着可读性」）
-	# 这四个件的总成本是 5 个盒体，作用是在 2.8 m 外把「一块布」读成「一件外套」
-	_box(_model, "Collar", Vector3(0.20, 0.05, 0.20), Vector3(0.0, 1.415, 0.0), coat.darkened(0.30))
-	_box(_model, "Placket", Vector3(0.020, 0.44, 0.010), Vector3(0.0, 1.20, -0.108),
-		coat.darkened(0.22))
-	for side in [-1.0, 1.0]:
-		var lapel := _box(_model, "Lapel" + _side_tag(side), Vector3(0.032, 0.24, 0.010),
-			Vector3(0.072 * side, 1.30, -0.108), coat.darkened(0.16))
-		# 上端向外张开成 V 形：左侧要正角、右侧要负角（绕 z 正转会把上端推向 -x）
-		lapel.rotation_degrees.z = 12.0 * side
-	_box(_model, "Pocket", Vector3(0.085, 0.075, 0.008), Vector3(0.105, 1.16, -0.108),
-		coat.darkened(0.12))
+	_shift = Node3D.new()
+	_shift.name = "Shift"
+	_shift.position = Vector3(rec.offset_x, 0.0, rec.offset_z)
+	_spin.add_child(_shift)
 
-	# 头发：顶盖 + 后脑 + 两侧 + 刘海。
-	# 第一版只有顶盖，正面看是一个「戴帽子的光头」—— 补上后脑与两侧才包得住头骨
-	var hair_mesh := _sphere(_model, "Hair", 0.110, Vector3(0.0, 1.612, 0.008), hair)
-	hair_mesh.scale = Vector3(1.03, 0.78, 1.03)
-	_box(_model, "HairMass", Vector3(0.19, 0.20, 0.055), Vector3(0.0, 1.545, 0.088), hair)
-	for side in [-1.0, 1.0]:
-		_box(_model, "HairSide" + _side_tag(side), Vector3(0.028, 0.115, 0.115),
-			Vector3(0.098 * side, 1.545, 0.020), hair)
-	var fringe := _box(_model, "HairFringe", Vector3(0.150, 0.045, 0.020),
-		Vector3(0.0, 1.672, -0.092), hair)
-	fringe.rotation_degrees.x = -14.0
-	if bool(v["long_hair"]):
-		_box(_model, "HairBack", Vector3(0.20, 0.30, 0.07), Vector3(0.0, 1.47, 0.075), hair)
+	var inst := packed.instantiate() as Node3D
+	_shift.add_child(inst)
 
-	# 围巾：第三个变体的辨识点。alpha=0 的变体不建，省两个节点
-	var scarf: Color = v["scarf"]
-	if scarf.a > 0.0:
-		_box(_model, "Scarf", Vector3(0.225, 0.06, 0.205), Vector3(0.0, 1.40, 0.0), scarf)
-		var tail := _box(_model, "ScarfTail", Vector3(0.055, 0.14, 0.018),
-			Vector3(0.035, 1.315, -0.108), scarf)
-		tail.rotation_degrees.z = -6.0
+	_isolate(inst, rec.node_path)
+	_start_anim(inst)
 
+	_rebuild_collision()
 	_built = true
 
 
+## 只显示选中的角色。资产是「8 个人并排站」的布局：
+## 其余 7 个 rig 与所有配件（发型 / 眼镜 / 听诊器）都是 `RootNode` 的**平级节点**，
+## 配件没有挂在任何骨架下，角色移动时它们会留在原地 —— 所以一并隐藏。
+func _isolate(inst: Node3D, rig_name: String) -> void:
+	var root_node: Node3D = null
+	for n in inst.find_children("*", "Node3D", true, false):
+		if String(n.name).begins_with("RootNode"):
+			root_node = n as Node3D
+			break
+	if root_node == null:
+		push_error("[M30] 找不到 RootNode，无法隔离角色")
+		return
+	var found := false
+	for c in root_node.get_children():
+		var keep := String(c.name) == rig_name
+		if keep:
+			found = true
+		# 只对 Node3D 设 visible；空占位节点（casual_Female_G 之类）没有渲染内容
+		if c is Node3D:
+			(c as Node3D).visible = keep
+	if not found:
+		push_error("[M30] 资产里没有角色节点 %s" % rig_name)
+
+
+func _start_anim(inst: Node3D) -> void:
+	_anim = _find_anim(inst)
+	if _anim == null:
+		push_warning("[M30] 找不到 AnimationPlayer")
+		return
+	if not _anim.has_animation(ANIM_NAME):
+		push_warning("[M30] 没有动画 %s" % ANIM_NAME)
+		return
+	# 资产里的动画是「播一次」（loop_mode = 0）。站立要循环，
+	# 但**不能**用 `play(name, -1)` 的第二个参数改速度来凑，循环必须写进动画资源
+	var a: Animation = _anim.get_animation(ANIM_NAME)
+	a.loop_mode = Animation.LOOP_LINEAR
+	_anim.play(ANIM_NAME)
+
+
+func _clear_model() -> void:
+	if _model_root != null and is_instance_valid(_model_root):
+		_model_root.queue_free()
+	_model_root = null
+	_spin = null
+	_shift = null
+	_anim = null
+
+
+# ------------------------------------------------------------------ 碰撞
+
 ## 碰撞：胶囊，站在世界层（第 1 层），**不能**放交互层 ——
 ## 放了就会被 Interactor 的中心射线命中，变成「按 F 对患者说话」这种不存在的交互。
+##
+## M30：胶囊按角色身高重建。固定 1.60 m 会让高个子被射线穿过头顶、
+## 矮个子挡住空气（7 个角色身高 1.61–1.84 m）。
 func _build_collision() -> void:
 	_body = StaticBody3D.new()
 	_body.name = "Body"
@@ -233,67 +250,74 @@ func _build_collision() -> void:
 	add_child(_body)
 
 
-## 左右件的名字后缀。Godot 遇到同名兄弟节点会自动改成 "@Name@2"，
-## 名字里带 @ 的节点在编辑器里既难找、也难被 prefix 匹配到 —— 直接给唯一名更省事。
-static func _side_tag(side: float) -> String:
-	return "L" if side < 0.0 else "R"
+func _rebuild_collision() -> void:
+	if _body == null:
+		return
+	var cs := _body.get_node_or_null("Shape") as CollisionShape3D
+	if cs == null:
+		return
+	var cap := cs.shape as CapsuleShape3D
+	if cap == null:
+		return
+	# 胶囊高度略低于身高：头顶留 6 cm，射线不会在头发上「提前命中」
+	cap.height = maxf(height - 0.06, 0.8)
+	cs.position = Vector3(0.0, cap.height * 0.5, 0.0)
 
 
-# ------------------------------------------------------------------ 几何工具
+# ------------------------------------------------------------------ 对外查询
 
-func _material(color: Color) -> StandardMaterial3D:
-	# 同色复用同一份材质：三个人形 + 六个部件，没必要造十几个资源
-	var key := color.to_html()
-	if _mat_cache.has(key):
-		return _mat_cache[key] as StandardMaterial3D
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.85
-	# 布料没有金属感，metallic 默认 0 即可；这里显式写出来是为了防止将来
-	# 有人把默认材质改成 PBR 预设时人物跟着变塑料
-	m.metallic = 0.0
-	_mat_cache[key] = m
-	return m
+func get_model_id() -> String:
+	return model_id
 
 
-func _mesh_node(parent: Node3D, n: String, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = n
-	mi.mesh = mesh
-	mi.material_override = _material(color)
-	mi.position = pos
-	parent.add_child(mi)
-	return mi
+func get_height() -> float:
+	return height
 
 
-func _box(parent: Node3D, n: String, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	return _mesh_node(parent, n, mesh, pos, color)
+func anim_player() -> AnimationPlayer:
+	return _anim
 
 
-func _capsule(parent: Node3D, n: String, radius: float, height: float, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = height
-	mesh.radial_segments = 12
-	mesh.rings = 4
-	return _mesh_node(parent, n, mesh, pos, color)
+func is_anim_playing() -> bool:
+	return _anim != null and _anim.is_playing()
 
 
-func _sphere(parent: Node3D, n: String, radius: float, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 16
-	mesh.rings = 8
-	return _mesh_node(parent, n, mesh, pos, color)
+## 当前可见的角色 rig 数量（应为 1）
+func visible_rig_count() -> int:
+	var n := 0
+	if _model_root == null:
+		return 0
+	for c in _model_root.find_children("*", "Node3D", true, false):
+		if String(c.name).begins_with(RIG_PREFIX) and (c as Node3D).visible:
+			n += 1
+	return n
 
 
-func _cylinder(parent: Node3D, n: String, radius: float, height: float, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = 12
-	return _mesh_node(parent, n, mesh, pos, color)
+## 选中的 rig 节点（验收量位置用）
+func rig_node() -> Node3D:
+	if _model_root == null:
+		return null
+	for c in _model_root.find_children("*", "Node3D", true, false):
+		if String(c.name) == _rig_name_of(model_id):
+			return c as Node3D
+	return null
+
+
+func _rig_name_of(id: String) -> String:
+	var set := model_set()
+	if set == null:
+		return ""
+	for m in set.models:
+		if m != null and m.id == id:
+			return m.node_path
+	return ""
+
+
+func _find_anim(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for c in n.get_children():
+		var r := _find_anim(c)
+		if r != null:
+			return r
+	return null
