@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M29 完成）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M25 / M29 完成）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -689,7 +689,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M22 | 流程内核 v3（`accept` 改映射、并发格、守卫） | 58 | ✅ 完成 | `docs/FLOW.md` §12 |
 | M23 | 轮次身份与错误判定（姓名池 / 掷点 / 年龄带 / 种子） | 37 | ✅ 完成 | `docs/IDENTITY.md` §M23 |
 | M24 | 纸质清单（三态 + SubViewport + 举起占锁） | 75 | ✅ 完成 | `docs/UI.md` §4A |
-| M25 | 六格药柜与形似药可取 | — | 未开工 | — |
+| M25 | 九盒药柜 + 形似药可取 + 错药放回（双面标签） | 74 | ✅ 完成 | `docs/EVIDENCE.md` §2 |
 | M26 | 喇叭与告知/劝离 | — | 未开工 | — |
 | M27 | 扫描打包 | — | 未开工 | — |
 | M28 | 显示器 8 态与警示牌 | — | 未开工 | — |
@@ -717,3 +717,15 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    新增 `PaperDesk` 锚点（`docs/SPACE.md` §5）。M25 做六格药柜时不要把它们再挪回去。
 3. `ChecklistPanel` 只在 `OS.is_debug_build()` 下显示，正式演示版没有右侧清单面板
    （`docs/UI.md` §4）。
+
+**M25 改变了四件事**：
+
+1. **形似药可取**（`DrugDecoy extends DrugBox`）：同一格位三盒都能拿，
+   取错不推进、不勾清单、不阻断；暂存区里按 F 是「放回柜台」（`return_drug`，in_place）。
+   M18 的「形似药不可交互 / 无碰撞」两条断言已在 `verify_m18` 里逐条反转。
+2. **药盒双面印标签**：`DrugBoxVisual` 每盒造两套（`Name/Spec` + `NameBack/SpecBack`）
+   与两条同色条。取药后落在暂存区，玩家看到的是背面 —— 单面印就是一块白砖。
+3. **事实口径**：`picked_wrong` = 当前手上的错药数（放回减一），`returned` = 累计放回次数；
+   复盘红条「取错药」读前者 —— 「取错 → 放回 → 取对」是正确路径，不该变红。
+   `drug_name_checked` 由「对准」写入（`set_highlight`），形似药不记。
+4. **暂存区固定槽位**（3 列 × 3 行）：取药/放回/再取不会让盒子左右跳。

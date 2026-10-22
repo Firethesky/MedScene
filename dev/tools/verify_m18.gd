@@ -81,23 +81,27 @@ func _run() -> void:
 # ------------------------------------------------------------------ 形似药
 
 func _check_decoys() -> void:
-	print("[形似药] 数量、位置、标签、非交互")
+	print("[形似药] 数量、位置、标签、可取（M25 反转）")
 	var boxes: Array = _station.call("drug_boxes")
 	var decoys: Array = _station.call("decoys")
 	_expect(boxes.size() == 3, "本轮 3 盒药", str(boxes.size()))
 	# M29 内容扩充：每味药两盒形似药（一左一右），共 6 盒
 	_expect(decoys.size() == 6, "6 盒形似药（每味药两盒）", str(decoys.size()))
 
-	var not_interactable := 0
+	# M25 反转：形似药必须可取。V2 的「不继承 Interactable / 无碰撞」两条
+	# 断言在这里逐条反了过来 —— 保留原位置，是为了让下一个人一眼看到
+	# 「这条判据被推翻过」，而不是以为它从来没存在
+	var interactable := 0
 	var has_collision := 0
 	for d: Node in decoys:
-		if d.has_method("execute") or d.has_method("is_available"):
-			not_interactable += 1
-		if bool(d.call("has_collision")):
+		if d.has_method("execute") and d.has_method("is_available"):
+			interactable += 1
+		if d is CollisionObject3D:
 			has_collision += 1
-	_expect(not_interactable == 0, "形似药不是交互物（无 execute/is_available）",
-		"%d 个是" % not_interactable)
-	_expect(has_collision == 0, "形似药没有任何碰撞体", "%d 个有" % has_collision)
+	_expect(interactable == decoys.size(), "形似药是可交互物（M25 起可取）",
+		"%d / %d" % [interactable, decoys.size()])
+	_expect(has_collision == decoys.size(), "形似药有命中体（可被射线命中）",
+		"%d / %d" % [has_collision, decoys.size()])
 
 	# 逐个格位：三盒以 0.19 m 等距排开、同高同深；两盒形似药的标签各自对得上数据
 	var bad_pos := 0
@@ -134,7 +138,7 @@ func _check_decoys() -> void:
 				bad_pos += 1
 			# M29 起药名按剂型折行（「阿莫西林 / 胶囊」），断言必须先去换行再比 ——
 			# 否则实现正确时这条也会红（看起来像「标签缺药名」）。
-			var txt: String = String(d.call("label_text")).replace("\n", "")
+			var txt: String = String(d.call("box_label_text")).replace("\n", "")
 			var item: Dictionary = expect_items[k] if k < expect_items.size() else {}
 			if not txt.contains(String(item.get("name", ""))) \
 					or not txt.contains(String(item.get("spec", ""))):
@@ -160,17 +164,13 @@ func _check_decoys() -> void:
 	_expect(missing == 0, "处方内每味药都配了形似药", "缺 %d" % missing)
 
 
-## 对准形似药 → 没有目标、没有提示。
+## 对准形似药 → **命中它本身**（M25 反转）。
 ##
-## 先关掉吸附：M29 前形似药距目标药只有 0.15 m（约 6.6°），落在外环边缘，
-## 吸附能把「对准形似药」拽成「对准真药」——那不是形似药可交互，是吸附在帮忙。
-## M29 盒宽放大到 0.18 后偏移改为 0.19 m（约 8.4°），已超出吸附环，
-## 但这条断言仍然显式关吸附：判据不能依赖另一个模块的数值。
-## 那不是「形似药可交互」，是「吸附帮你去拿旁边那个对的」—— 两件事必须分开验，
-## 否则这条断言会被吸附救活，永远测不出形似药自己是不是可交互的。
+## 仍然显式关掉吸附：判据要回答「形似药自己能不能被命中」，
+## 不能靠吸附把准星从形似药拽到真药上去凑答案。
 func _check_decoy_gate() -> void:
-	print("[门禁] 对准形似药不出提示")
-	_director.call("jump_to", int(_director.call("step_index", "PICK")), "M18 验收")  # 药盒全部可用
+	print("[门禁] 对准形似药 → 命中且可取")
+	_director.call("jump_to", int(_director.call("step_index", "PICK")), "M25 验收")  # 药盒全部可用
 	await process_frame
 	var decoy: Node3D = _station.call("decoy_for", 0) as Node3D
 	if decoy == null:
@@ -183,10 +183,13 @@ func _check_decoy_gate() -> void:
 	await physics_frame
 	_it.call("refresh")
 	var t: Object = _it.call("get_target")
-	_expect(t == null, "对准形似药 → 无交互目标", String(t.get("name")) if t != null else "null")
+	_expect(t == decoy, "对准形似药 → 命中它本身（不是真药）",
+		String(t.get("name")) if t != null else "null")
+	_expect(String(decoy.call("get_prompt")) == "按 F · 取药", "形似药提示为「取药」",
+		String(decoy.call("get_prompt")))
 	_it.set("snap_enabled", old_snap)
 
-	# 对照：对准真正的药盒仍能命中（证明上面的 null 不是射线坏了）
+	# 对照：对准真正的药盒仍能命中（排除「射线整体坏了」这种假通过）
 	var box: Node3D = (_station.call("drug_boxes") as Array)[0] as Node3D
 	_aim(box.global_position)
 	await physics_frame

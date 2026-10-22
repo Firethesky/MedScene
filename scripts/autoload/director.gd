@@ -680,6 +680,36 @@ func current_record() -> RoundRecord:
 	return _record
 
 
+# ------------------------------------------------------- 取药事实（M25）
+#
+# 三条都写在 Director 而不是 DrugBox：`RoundRecord` 的唯一写入者必须是一个地方，
+# 否则「谁记了什么」要靠翻三个文件才知道。药盒只负责判断「我是不是形似药」。
+
+## 取到一盒形似药（取错）。`picked_wrong` 是**当前手上**的错药数：
+## 放回时减一（见 `note_box_returned`）。
+##
+## 为什么不是「累计取错次数」：需求 §4.2 把「放回后自行再取」写成正常路径，
+## 而复盘红条「取错药」针对的是**交付时还拿着错药**。用累计值会让
+## 「取错 → 放回 → 取对」这条正确的纠错路径也变红，等于惩罚玩家做对了事。
+## 「纠正过几次」由 `returned` 单独记，M32 可以据此给一条非红条目。
+func note_wrong_pick() -> void:
+	_record.picked_wrong += 1
+
+
+## 放回柜台（`return_drug` 被接受之后）
+func note_box_returned(is_decoy: bool) -> void:
+	_record.returned += 1
+	if is_decoy:
+		_record.picked_wrong = maxi(0, _record.picked_wrong - 1)
+
+
+## 对准药盒（= 核对过药品名，需求 §4.3 的「可选核对」）。
+## 去重：同一盒被反复扫过只算一次
+func note_name_checked(index: int) -> void:
+	if not _record.drug_name_checked.has(index):
+		_record.drug_name_checked.append(index)
+
+
 ## 打开复盘页。正常路径由 `_schedule_review()` 调；验收脚本可直接调来跳过等待。
 ##
 ## 没有定格记录时不开 —— 那种情况只可能是「复位后硬开」，

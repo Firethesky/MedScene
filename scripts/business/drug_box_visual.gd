@@ -71,11 +71,20 @@ const MAX_LINE_CHARS := 5
 ##
 ## name_text / spec_text 分开传而不是直接传一整段：
 ## 药名要按语义折行、规格要独立字号，一整段字符串做不到。
+## M25：**双面印标签**（需求 §6.3）。
+##
+## 取药之后盒子落在暂存区，玩家从桌面一侧看过去正好是它的背面 ——
+## 单面印的表现是「刚拿起来的药变成一块白砖」，而这一刻恰恰是
+## 「要不要放回柜台」的判断点。所以背面必须也能读到药名与规格。
+##
+## 代价是每盒多两个 Label3D（九盒 +18 个）。字体资源是共享的 MSDF，
+## 没有额外的图集开销；M29 的判据只量正面那对，不受影响。
 static func build(parent: Node3D, name_text: String, spec_text: String,
 		index: int, style: Dictionary = STYLE) -> Label3D:
 	var size: Vector3 = style.get("size", SIZE)
 	_build_body(parent, size, index, style)
-	var label := _build_labels(parent, name_text, spec_text, size, style)
+	var label := _build_labels(parent, name_text, spec_text, size, style, false)
+	_build_labels(parent, name_text, spec_text, size, style, true)
 	return label
 
 
@@ -102,20 +111,34 @@ static func _build_body(parent: Node3D, size: Vector3, index: int,
 		-size.z * 0.5 - 0.0015)
 	parent.add_child(stripe)
 
+	# 背面同色条（M25）：双面印标签，色条也是标签的一部分
+	var stripe_b := MeshInstance3D.new()
+	stripe_b.name = "StripeBack"
+	var sm_b := BoxMesh.new()
+	sm_b.size = sm.size
+	stripe_b.mesh = sm_b
+	stripe_b.material_override = mat(stripe_color(index), 0.5)
+	stripe_b.position = Vector3(0.0, float(style.get("stripe_y", 0.010)),
+		size.z * 0.5 + 0.0015)
+	parent.add_child(stripe_b)
 
+
+## back = true 时造背面那一套（贴 +Z 面、不翻转、节点名加 Back）
 static func _build_labels(parent: Node3D, name_text: String, spec_text: String,
-		size: Vector3, style: Dictionary) -> Label3D:
+		size: Vector3, style: Dictionary, back: bool = false) -> Label3D:
 	var gap := float(style.get("gap", 0.008))
-	var z := -size.z * 0.5 - gap
+	var z := (size.z * 0.5 + gap) if back else (-size.z * 0.5 - gap)
+	var suffix := "Back" if back else ""
+	var flip := not back
 	var msdf := bool(style.get("msdf", true))
 	var font := MedFont.system_font(400, msdf)
 
 	if String(style.get("layout", "stack")) == "inline":
 		# V2 布局：一个标签装两行，字号相同。保留它不是为了兼容，
 		# 是为了 `dev_m29` 能在同一场景里复现「修复前」的样子做对照。
-		var l := _make_label("Name", "%s\n%s" % [name_text, spec_text], font,
+		var l := _make_label("Name" + suffix, "%s\n%s" % [name_text, spec_text], font,
 			int(style.get("name_font", 32)), float(style.get("name_px", 0.0006)),
-			Vector3(0.0, float(style.get("name_dy", -0.016)), z))
+			Vector3(0.0, float(style.get("name_dy", -0.016)), z), flip)
 		parent.add_child(l)
 		return l
 
@@ -141,23 +164,23 @@ static func _build_labels(parent: Node3D, name_text: String, spec_text: String,
 	var name_dy := mid + block_h * 0.5 - name_h * 0.5
 	var spec_dy := mid - block_h * 0.5 + spec_h * 0.5
 
-	if block_h > area_top - area_bottom + 0.0001:
+	if block_h > area_top - area_bottom + 0.0001 and not back:
 		push_warning("[DrugBoxVisual] 文字块 %.3f m 高于可用区 %.3f m（盒高 %.3f），会溢出"
 			% [block_h, area_top - area_bottom, size.y])
 
-	var name_label := _make_label("Name", broken, font, name_font, name_px,
-		Vector3(0.0, name_dy, z))
+	var name_label := _make_label("Name" + suffix, broken, font, name_font, name_px,
+		Vector3(0.0, name_dy, z), flip)
 	name_label.line_spacing = spacing
 	parent.add_child(name_label)
 
 	if not spec_text.is_empty():
-		parent.add_child(_make_label("Spec", spec_text, font, spec_font, spec_px,
-			Vector3(0.0, spec_dy, z)))
+		parent.add_child(_make_label("Spec" + suffix, spec_text, font, spec_font, spec_px,
+			Vector3(0.0, spec_dy, z), flip))
 	return name_label
 
 
 static func _make_label(n: String, text: String, font: Font, font_size: int,
-		pixel: float, pos: Vector3) -> Label3D:
+		pixel: float, pos: Vector3, flip: bool = true) -> Label3D:
 	var l := Label3D.new()
 	l.name = n
 	l.text = text
@@ -169,7 +192,9 @@ static func _make_label(n: String, text: String, font: Font, font_size: int,
 	l.pixel_size = pixel
 	l.modulate = Color(0.14, 0.16, 0.20)
 	l.outline_size = 0
-	l.rotation_degrees.y = 180.0
+	# 正面朝 -Z（药柜一侧），背面不翻转（朝 +Z，桌面一侧）
+	if flip:
+		l.rotation_degrees.y = 180.0
 	l.position = pos
 	return l
 

@@ -157,6 +157,9 @@ func _rebuild_boxes() -> void:
 	_boxes.clear()
 	for d in _decoys:
 		if is_instance_valid(d):
+			# 形似药 M25 起也会飞（取 / 放回），重建前必须先杀补间 ——
+			# 否则那条补间会在下一帧去写一个已释放的节点
+			d.kill_flight()
 			d.queue_free()
 	_decoys.clear()
 
@@ -172,9 +175,11 @@ func _rebuild_boxes() -> void:
 		var b := DrugBox.new()
 		b.name = "DrugBox_%d" % (i + 1)
 		b.setup(d, i)
-		# 暂存区按序号排开：三盒飞到同一个点会完全重叠，
-		# 远看是一坨白方块，近看是 z-fighting
-		b.staging_pos = _anchor("DrugStaging") + _row_offset(i, rx.drugs.size(), STAGING_PITCH)
+		# 暂存区按固定槽位排开（M25）：三盒飞到同一个点会完全重叠，
+		# 远看是一坨白方块，近看是 z-fighting。
+		# 用**固定槽位**而不是「按已取数量居中」：后者在「取错 → 放回 → 再取」
+		# 的路径上会让盒子左右跳 —— 玩家刚放回一盒，剩下的盒子整体挪一下。
+		b.staging_pos = _staging_slot_pos(i)
 		b.flight_time = pick_time
 		add_child(b)
 		# 盒底贴着层板：锚点给的是层板高度，盒子的原点在几何中心
@@ -190,6 +195,9 @@ func _rebuild_boxes() -> void:
 		var real_slot: int = i % CLUSTER_SLOTS.size()
 		b.global_position = _slot_pos(d.cabinet_slot) \
 			+ Vector3(CLUSTER_SLOTS[real_slot], DrugBox.SIZE.y * 0.5, 0.0)
+		# 放回时要飞回原格位（M25）。记的是摆好之后的坐标，
+		# 不是格位锚点 —— 三盒在格位里各有各的横向偏移
+		b.cabinet_pos = b.global_position
 		# M11：离柜时在格位口打一圈扩散环。绑定盒子本身而不是步骤信号 ——
 		# 取药是逐盒发生的，用步骤信号只能响一次
 		b.interacted.connect(_on_box_taken.bind(b))
@@ -210,11 +218,30 @@ func _rebuild_boxes() -> void:
 			var decoy := DrugDecoy.new()
 			decoy.name = "DrugDecoy_%d_%d" % [i + 1, k + 1]
 			decoy.setup(d, i, k)
+			decoy.flight_time = pick_time
 			add_child(decoy)
 			var dx: float = free_slots[k] if k < free_slots.size() else 0.0
 			decoy.global_position = _slot_pos(d.cabinet_slot) \
 				+ Vector3(dx, DrugBox.SIZE.y * 0.5, 0.0)
+			# M25：形似药也可取、可放回 —— 与真药同一套坐标契约
+			decoy.cabinet_pos = decoy.global_position
+			decoy.staging_pos = _staging_slot_pos(3 + i * 2 + k)
+			decoy.interacted.connect(_on_box_taken.bind(decoy))
 			_decoys.append(decoy)
+
+
+## 暂存区的第 n 个固定槽位（3 列 × 3 行，槽距 0.20 m / 行距 0.18 m）。
+##
+## 3 列与 STAGING_PITCH 一致：三盒真药正好占满第一行，与 M10 的观感相同。
+## 形似药（最多 6 盒）落到第二、三行 —— 它们只是「被错拿的东西」，
+## 不需要和真药抢前排。
+func _staging_slot_pos(slot: int) -> Vector3:
+	var col: int = slot % 3
+	var row: int = slot / 3
+	return _anchor("DrugStaging") + Vector3(
+		(float(col) - 1.0) * STAGING_PITCH,
+		DrugBox.SIZE.y * 0.5 + 0.005,
+		-float(row) * 0.18)
 
 
 func _slot_pos(slot: int) -> Vector3:
@@ -309,6 +336,10 @@ func _flash_beam() -> void:
 ## 位置还要往房间方向挪 10 cm，否则环长大会穿进层板与柜侧板，只剩一牙月牙。
 func _on_box_taken(_id: StringName, box: DrugBox) -> void:
 	if not is_instance_valid(box):
+		return
+	# 放回柜台不在这里打环：环是「从柜上取下」的反馈，
+	# 给放回也打一个会让「取」和「放」看起来是同一个动作
+	if box.is_returning() or box.is_staged():
 		return
 	_pulse(box.global_position + Vector3(0.0, 0.0, -0.10), PulseRing.DEFAULT_COLOR,
 		0.05, 0.24, 0.42, Vector3(0.0, 0.0, -1.0))

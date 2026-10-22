@@ -83,7 +83,7 @@ func _update_dbg() -> void:
 	var lines := ""
 	for i in mini(decoys.size(), 3):
 		var d: Node = decoys[i]
-		lines += "  %s\n" % String(d.call("label_text")).replace("\n", " / ")
+		lines += "  %s\n" % String(d.call("box_label_text")).replace("\n", " / ")
 	_dbg.text = "M18 形似药与标识自检\n\n" \
 		+ "步骤：%s\n" % Director.step_name() \
 		+ "药盒：%d   形似药：%d\n" % [

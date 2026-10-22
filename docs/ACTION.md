@@ -123,6 +123,32 @@ collision_layer = 0
 三盒飞到同一点会完全重叠 —— 远看是一坨白方块，近看是 z-fighting。
 所以三段路都按序号错开，间距 0.14 m（大于盒宽 0.13 m，不重叠）。
 
+> **M25 改成了固定槽位**：3 列 × 3 行（槽距 0.20 m / 行距 0.18 m），
+> 真药占第一行，形似药落到第二、三行。用「按已取数量居中」不行 ——
+> 「取错 → 放回 → 再取」时剩下的盒子会整体挪一下，看起来像系统在替你整理。
+
+### 5.5 取错与放回（M25）
+
+形似药是 `DrugBox` 的子类，所以「取 / 放」只有一套代码：
+
+| 状态 | `_on_interact()` 做什么 | 事实 |
+|---|---|---|
+| 柜上（未取） | `_take()`：标记、退出交互层、飞向暂存槽位 | 真药 → `checklist_toggled(i, true)`；形似药 → `Director.note_wrong_pick()` |
+| 暂存区（`_staged`） | `_try_return()`：提交 `return_drug`，飞回 `cabinet_pos` | `Director.note_box_returned(is_decoy)`；真药再发 `checklist_toggled(i, false)` |
+
+**放回后必须恢复成「可取」**：`_taken = false`、`enabled = true`、`collision_layer = LAYER_MASK`、
+`prompt_text = "取药"`。少任何一条都会出现「放回去了但再也拿不起来」——
+而这正好是演示里最容易被点到的路径。
+
+**`picked_wrong` 是「当前手上的错药数」，不是累计值**：
+需求 §4.2 把「取错 → 放回 → 再取」写成正常路径，累计值会让正确的纠错也变红。
+「纠正过几次」单独记在 `returned`，M32 可以据此给一条非红条目。
+
+**清单不勾形似药**：清单只有三行（真药），形似药没有对应行。
+取错时不发 `checklist_toggled` —— 发了会让「已取 3 盒」变成 4 盒，
+而复盘读的 `picked_correct` 会把形似药的下标当成真药。
+
+
 ---
 
 ## 6. 清单联动
