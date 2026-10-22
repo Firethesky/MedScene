@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M29 完成）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22 / M23 / M24 / M29 完成）**，方案见 `DESIGN_V3.md` |
 
 ---
 
@@ -688,7 +688,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M29 | 3D 文字清晰度：字号/折行/距离场/度量工具 | 35 | ✅ 完成 | `docs/TEXT.md` |
 | M22 | 流程内核 v3（`accept` 改映射、并发格、守卫） | 58 | ✅ 完成 | `docs/FLOW.md` §12 |
 | M23 | 轮次身份与错误判定（姓名池 / 掷点 / 年龄带 / 种子） | 37 | ✅ 完成 | `docs/IDENTITY.md` §M23 |
-| M24 | 纸质清单 | — | 未开工 | — |
+| M24 | 纸质清单（三态 + SubViewport + 举起占锁） | 75 | ✅ 完成 | `docs/UI.md` §4A |
 | M25 | 六格药柜与形似药可取 | — | 未开工 | — |
 | M26 | 喇叭与告知/劝离 | — | 未开工 | — |
 | M27 | 扫描打包 | — | 未开工 | — |
@@ -706,3 +706,14 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 2. 所有 3D 文字走**距离场字形**（`MedFont.system_font(weight, msdf)`，带缓存）。
 3. 判据是「正中药名 ≥ 18 px、最外一盒 ≥ 13 px」——**不是「九盒全部 ≥ 18 px」**，
    后者在 0.45 m 格距下几何上不可能（见 `docs/TEXT.md` §5）。
+
+**M24 改变了三件事，后续模块必须知道**：
+
+1. 清单是 **3D 纸**（`Station/RxPaper`），四态：窗台 → 桌面 → 举起 → 收起。
+   第 4、5 步要**按三次 F**（取清单 → 举起 → 放下），不是两次。
+   旧脚本里直接调 `InputRouter._input()` 的按键对纸无效 —— 举起态的 F 由纸在
+   `_input()` 里消费，必须走 `Input.parse_input_event()`（见 `docs/UI.md` §4A.4）。
+2. 暂存盘与 `DrugStaging` 锚点右移到 **`x = +0.30`**，桌面正中让给纸；
+   新增 `PaperDesk` 锚点（`docs/SPACE.md` §5）。M25 做六格药柜时不要把它们再挪回去。
+3. `ChecklistPanel` 只在 `OS.is_debug_build()` 下显示，正式演示版没有右侧清单面板
+   （`docs/UI.md` §4）。

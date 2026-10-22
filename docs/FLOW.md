@@ -390,6 +390,12 @@ M14 阶段**还没有复盘页**（M19 才做）。所以：
    方案表写 `checkout → 7`，但同一份方案又规定「第 8 步是 current、第 7 步是并发格」。
    按并发声明落地，`checkout` 之后 current 必须是 `DELIVER`。
 
+**迁移表没变，但按键次数变了（M24）**：第 4 步到第 5 步之间玩家要按 **3 次** F ——
+取清单（`receive_rx`）→ 举起（纯界面子态，**不迁移**）→ 放下（`paper_down`）。
+举起不进迁移表：它不是流程事件，只是「把纸拿到眼前」这个观察动作。
+`RxPaper` 自己持有 `sill / desk / lifted / collapsed` 四态，
+`Director` 仍然只知道 `receive_rx` 与 `paper_down` 两个动作（见 `docs/UI.md` §4A）。
+
 ### 12.2 `accept` 从数组变成映射
 
 ```

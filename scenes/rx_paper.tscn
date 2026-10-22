@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/business/rx_paper.gd" id="1_rxpaper"]
+[ext_resource type="PackedScene" path="res://ui/rx_paper_screen.tscn" id="2_screen"]
+
+[node name="RxPaper" type="Node3D"]
+script = ExtResource("1_rxpaper")
+
+[node name="Paper" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+
+[node name="Viewport" type="SubViewport" parent="."]
+disable_3d = true
+gui_disable_input = true
+size = Vector2i(320, 440)
+render_target_update_mode = 4
+
+[node name="Screen" parent="Viewport" instance=ExtResource("2_screen")]

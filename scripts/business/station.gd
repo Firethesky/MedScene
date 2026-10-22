@@ -15,9 +15,9 @@ extends Node3D
 ## 代理体不可见，让它自己发光等于没有反馈；把高亮作用到设备材质上，
 ## 观众看到的是「扫描仪在亮」，而不是「扫描仪上贴了张会亮的纸」。
 
-## 处方单放在交付区左侧 0.6 m 的窗台上 —— 用偏移量而不是新锚点，
-## 免得多一个需要和 SPACE.md 同步维护的坐标常量
-const RX_PAPER_OFFSET := Vector3(-0.60, 0.012, 0.0)
+## 处方单的场景（M24）。纸自带 SubViewport 与命中代理的绑定，
+## Station 只负责「按锚点把它摆好」，不参与三态逻辑
+const PAPER_SCENE := "res://scenes/rx_paper.tscn"
 
 ## 形似药相对目标药的横向偏移（M18 / M29）。
 ## 0.19 m：两盒各 0.18 m 宽（M29 放大），中间留 1 cm 缝 ——
@@ -57,8 +57,11 @@ var _decoys: Array[DrugDecoy] = []
 
 var _call_proxy: StepProxy
 var _beam_proxy: StepProxy
-var _rx_proxy: StepProxy
-var _rx_mat: StandardMaterial3D
+## 纸质清单（M24）。纸与命中代理是两个节点：纸负责视觉与三态，
+## 代理必须是 Station 的直接子节点（6 个既有脚本按名字取它），
+## 所以两者的关系是「代理绑定纸」，不是父子
+var _paper: RxPaper
+var _rx_hit: RxPaperHit
 
 ## 重建代数：交付飞行的收尾协程只在「期间没有重建过」时才销毁药盒，
 ## 否则会把下一轮刚建出来的盒子删掉
@@ -71,7 +74,7 @@ func _ready() -> void:
 		push_error("[M10] Station 必须挂在 Main 下")
 		return
 
-	_build_rx_paper()
+	_build_paper()
 	_build_proxies()
 	_rebuild_boxes()
 
@@ -91,18 +94,9 @@ func _build_proxies() -> void:
 		{Director.Step.IDLE: &"call"},
 		{Director.Step.IDLE: "叫号"})
 
-	# 纸质清单（第三轮）：第 4 步点它取单，第 5 步再点它放下 = 核对完成。
-	#
-	# V2 里这张纸承担的是「接单 + 告知用药」两个动作；第三轮把告知用法挪给了
-	# 窗台上的喇叭（M26），纸只负责清单。所以它现在绑定的是 4/5 两步，
-	# 不再出现在交付步。
-	#
-	# M24 会把「举起 / 放下」做成真正的三态（窗台 / 桌面 / 举起）；
-	# 在那之前，两次点击都发生在窗台的同一张纸上 —— 步骤能走通，观感是临时的。
-	_rx_proxy = _proxy("RxPaperHit", _anchor("DeliveryArea") + RX_PAPER_OFFSET + Vector3(0.0, 0.03, 0.0),
-		Vector3(0.20, 0.10, 0.15), _rx_mat, "纸质清单",
-		{Director.Step.TAKE_RX: &"receive_rx", Director.Step.VERIFY_ID: &"paper_down"},
-		{Director.Step.TAKE_RX: "取清单", Director.Step.VERIFY_ID: "放下清单"})
+	# 纸质清单（M24）：三态与命中代理都由 `_build_paper()` 建好。
+	# 这里不再造代理 —— 纸的可用性随「桌面 / 举起 / 收起」变化，
+	# 不是「步骤 → 动作」的一对一映射（见 rx_paper_hit.gd 的说明）。
 
 	# 扫描仪：第 6 步的结束动作「扫描出库并打包」。
 	# 第三轮把 V2 的「放入扫描区 + 扫描出库」两格合并成这一处，
@@ -280,10 +274,10 @@ func _update_equipment(step: int) -> void:
 		_call_proxy.base_energy = 1.5 if step == Director.Step.IDLE else 0.25
 	if _beam_proxy != null:
 		_beam_proxy.base_energy = _beam_base(step)
-	# 处方单：交付步亮起来，提示「这张纸现在还有用」（告知用药是可选但推荐的动作）。
-	# M16 的箭头会进一步指向它，这里只是让它在台面上不显得是张死纸。
-	if _rx_proxy != null:
-		_rx_proxy.base_energy = 1.2 if (step == Director.Step.TAKE_RX
+	# 纸质清单（M24）：第 4、5 步亮起来，提示「这张纸现在可以点」。
+	# 纸自己知道此刻该说「取清单」还是「举起细看」，这里只给基准亮度
+	if _rx_hit != null:
+		_rx_hit.base_energy = 1.2 if (step == Director.Step.TAKE_RX
 			or step == Director.Step.VERIFY_ID) else 0.0
 
 
@@ -405,24 +399,41 @@ func _glow(path: String) -> StandardMaterial3D:
 	return dup
 
 
-func _build_rx_paper() -> void:
-	var paper := MeshInstance3D.new()
-	paper.name = "RxPaper"
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.16, 0.004, 0.11)
-	paper.mesh = mesh
+## 纸质清单（M24）：实例化纸 + 建命中代理。
+##
+## 位置全部来自锚点：`DeliveryArea` 给窗台，`PaperDesk` 给桌面正中。
+## 纸自己不去房间树里找锚点 —— 那样它就得知道 `Main/Anchors` 的存在，
+## 而验收场景里的层级不一定一样（dev 场景多包了一层）。
+func _build_paper() -> void:
+	var packed: PackedScene = load(PAPER_SCENE)
+	if packed == null:
+		push_error("[M24] 无法加载 %s" % PAPER_SCENE)
+		return
+	var p: Node3D = packed.instantiate() as Node3D
+	if p == null:
+		push_error("[M24] %s 根节点不是 Node3D" % PAPER_SCENE)
+		return
+	p.name = "RxPaper"
+	add_child(p)
+	_paper = p as RxPaper
+	_paper.setup(_anchor("DeliveryArea"), _anchor("PaperDesk"))
 
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.92, 0.93, 0.90)
-	m.roughness = 0.92
-	m.emission_enabled = true
-	m.emission = Color(0.10, 0.60, 0.70)
-	m.emission_energy_multiplier = 0.0
-	paper.material_override = m
-	_rx_mat = m
-
-	add_child(paper)
-	paper.global_position = _anchor("DeliveryArea") + RX_PAPER_OFFSET
+	# 命中代理必须是 Station 的直接子节点：既有脚本按 `Station/RxPaperHit` 取它。
+	# 碰撞盒比纸大一圈（0.20 × 0.24 × 0.06），纸厚只有 2 mm ——
+	# 按纸的实际厚度做碰撞，射线几乎必然擦过去
+	var hit := RxPaperHit.new()
+	hit.name = "RxPaperHit"
+	hit.prompt_text = "取清单"
+	var cs := CollisionShape3D.new()
+	cs.name = "Hit"
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.20, 0.24, 0.06)
+	cs.shape = shape
+	hit.add_child(cs)
+	add_child(hit)
+	hit.bind(_paper)
+	_rx_hit = hit
+	_paper.bind_hit(hit)
 
 
 func _anchor(n: String) -> Vector3:
@@ -452,9 +463,12 @@ func beam_proxy() -> StepProxy:
 ## 为什么不给 StepGuide 一个「取药代理」「交付代理」这样的专用接口：
 ## 指引要指的东西会随步骤表变化，每加一个目标就加一个方法，接口会膨胀成场景树的副本。
 ## 名字是稳定的（`CallPanelHit` 等），返回类型统一是 Interactable，够用。
-func find_proxy(n: String) -> StepProxy:
+##
+## M24 起返回类型从 `StepProxy` 放宽到 `Interactable`：纸的代理是 `RxPaperHit`，
+## 它不是 StepProxy（一步两个子态，表表达不了）。调用方本来就只当 Node3D 用。
+func find_proxy(n: String) -> Interactable:
 	var c: Node = get_node_or_null(n)
-	return c as StepProxy
+	return c as Interactable
 
 
 ## 下一盒还没取的药（M16 取药步的动态目标）。全部取完时返回 null。

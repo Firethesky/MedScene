@@ -18,7 +18,9 @@ const EXPECTED := {
 	"PatientStop": Vector3(0.25, 0, -2.55),
 	"CallPanel": Vector3(-0.80, 0.86, -0.28),
 	"Monitor": Vector3(-0.80, 1.14, -0.70),
-	"DrugStaging": Vector3(-0.10, 0.80, -0.30),
+	"DrugStaging": Vector3(0.30, 0.80, -0.30),
+	# 纸质清单的桌面落点（M24 新增）
+	"PaperDesk": Vector3(0.00, 0.782, -0.30),
 	"Scanner": Vector3(0.85, 0.92, -0.68),
 	"ScanArea": Vector3(0.85, 0.79, -0.32),
 	"DeliveryArea": Vector3(0.25, 1.01, -1.20),

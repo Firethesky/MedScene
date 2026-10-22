@@ -283,7 +283,9 @@ func _one_round(n: int) -> bool:
 	await _act("CallPanelHit")
 	if not await _wait_step(2, 900):
 		bad += 1
-	await _act("RxPaperHit")
+	await _press_paper()   # 取清单
+	await _press_paper()   # 举起清单（不推进）
+	await _press_paper()   # 放下清单 → 取药
 	if int(Director.current_step) != 3:
 		bad += 1
 	await _act("ScannerHit")
@@ -346,6 +348,32 @@ func _auto_round() -> void:
 	_busy = true
 	await _one_round(0)
 	_busy = false
+
+
+## 纸质清单的按键（M24）：取清单 → 举起 → 放下，三个子态各按一次。
+## 必须走 `Input.parse_input_event`（真实视口分发）：
+## 举起态下纸在自己的 `_input()` 里消费 F，直接调 InputRouter 绕过了那一步
+func _press_paper() -> void:
+	var n: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	if n == null:
+		return
+	var cam: Camera3D = _rig.call("get_camera")
+	var d: Vector3 = n.global_position - cam.global_position
+	_rig.call("set_view_deg", rad_to_deg(atan2(-d.x, -d.z)),
+		rad_to_deg(atan2(d.y, Vector2(d.x, d.z).length())))
+	await get_tree().physics_frame
+	for i in 10:
+		await get_tree().process_frame
+	_it.call("refresh")
+	_it.call("reset_guard")
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.device = -1
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().physics_frame
+	await get_tree().process_frame
 
 
 func _act(n: String) -> bool:

@@ -270,12 +270,15 @@ func _check_signs() -> void:
 # -------------------------------------------------------------------- 锚点
 
 func _check_anchors() -> void:
-	print("[锚点] 12 个锚点坐标零变化")
+	print("[锚点] 13 个锚点坐标零变化")
 	var anchors: Node = _scene.get_node_or_null("Main/Anchors")
 	if anchors == null:
 		_expect(false, "存在 Anchors 节点")
 		return
-	_expect(anchors.get_child_count() == 12, "锚点仍为 12 个", str(anchors.get_child_count()))
+	# M24 新增 PaperDesk（纸质清单的桌面落点），12 → 13。
+	# 数量仍然要钉住：多出来的锚点意味着有人往场景里塞了未登记的空间基准
+	_expect(anchors.get_child_count() == 13, "锚点为 13 个（M24 新增 PaperDesk）",
+		str(anchors.get_child_count()))
 
 	var off := 0
 	for n: String in ANCHOR_SAMPLES:

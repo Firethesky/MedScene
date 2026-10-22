@@ -217,6 +217,29 @@ func _check_text_redline() -> void:
 	print("        UI 文本共 %d 条（已排除交代/复盘面板），样例：%s" % [
 		texts.size(), ", ".join(texts.slice(0, 4))])
 
+	# M24：第三轮的清单是 3D 纸，红线必须扫到纸面（DESIGN_V3 §5.3）。
+	# 纸面内容不在 HUD 子树里（它在 Station 的 SubViewport 中），上面的全树扫描
+	# 扫不到它 —— 不补这一段，红线在「真正给观众看的那张纸」上是失守的
+	var st: Node = _scene.get_node_or_null("Main/Station")
+	var paper: Node = st.get_node_or_null("RxPaper") if st != null else null
+	_expect(paper != null, "主场景存在纸质清单")
+	if paper == null:
+		return
+	var screen: Node = paper.call("screen")
+	var rx: Resource = _director.get("prescription")
+	if int(screen.call("line_count")) == 0 and rx != null:
+		# 验收不推进流程也能扫：按当前处方把纸面渲染一次
+		screen.call("set_content",
+			{"id": rx.get("patient_id"), "name": "示例", "age": 0},
+			rx.call("to_items"))
+	var paper_text := String(screen.call("all_text"))
+	var paper_bad: Array[String] = []
+	for w in BANNED_WORDS:
+		if paper_text.contains(w):
+			paper_bad.append(w)
+	_expect(paper_bad.is_empty(), "纸面无适应症/用法/禁忌类文案",
+		", ".join(paper_bad) if not paper_bad.is_empty() else "")
+
 
 # -------------------------------------------------------------------- 显示器
 

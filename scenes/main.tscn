@@ -1862,7 +1862,7 @@ material_override = SubResource("StandardMaterial3D_avkep")
 mesh = SubResource("BoxMesh_sxhm0")
 
 [node name="DrugStagingTray" type="StaticBody3D" parent="Equipment" unique_id=618007381]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 0.79, -0.3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.79, -0.3)
 
 [node name="Mesh" type="MeshInstance3D" parent="Equipment/DrugStagingTray" unique_id=1856899116]
 material_override = SubResource("StandardMaterial3D_cx1dt")
@@ -2067,8 +2067,13 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 1.14, -0.7)
 gizmo_extents = 0.08
 
 [node name="DrugStaging" type="Marker3D" parent="Anchors" unique_id=330486737]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 0.8, -0.3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.8, -0.3)
 gizmo_extents = 0.08
+
+[node name="PaperDesk" type="Marker3D" parent="Anchors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.782, -0.3)
+gizmo_extents = 0.08
+
 
 [node name="Scanner" type="Marker3D" parent="Anchors" unique_id=1789321054]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 0.92, -0.68)

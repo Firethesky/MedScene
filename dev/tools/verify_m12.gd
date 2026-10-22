@@ -344,10 +344,13 @@ func _one_round() -> int:
 	# 清单落窗台是自动的（rx_placed）：3 步不需要按键
 	if not await _wait_step(3, 900):
 		bad += 1
-	await _act("RxPaperHit")            # 取清单 → 4
+	await _press_paper()                # 取清单 → 4
 	if _step() != 4:
 		bad += 1
-	await _act("RxPaperHit")            # 放下清单 → 5
+	await _press_paper()                # 举起清单（M24 子态，不推进）
+	if _step() != 4:
+		bad += 1
+	await _press_paper()                # 放下清单 → 5
 	if _step() != 5:
 		bad += 1
 
@@ -432,6 +435,31 @@ func _aim_press(pos: Vector3) -> void:
 	e.pressed = true
 	_router.call("_input", e)
 	await physics_frame
+
+
+## 纸质清单的按键（M24）。举起态下纸在自己的 `_input()` 里消费 F，
+## 直接调 `_router._input()` 绕过了视口分发，纸收不到 —— 必须走真实输入链路
+func _press_paper() -> void:
+	var n: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	if n == null:
+		return
+	await physics_frame
+	var cam: Camera3D = _rig.call("get_camera")
+	var d: Vector3 = n.global_position - cam.global_position
+	_rig.call("set_view_deg", rad_to_deg(atan2(-d.x, -d.z)),
+		rad_to_deg(atan2(d.y, Vector2(d.x, d.z).length())))
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
+	_it.call("reset_guard")
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.device = -1
+	e.pressed = true
+	Input.parse_input_event(e)
+	await physics_frame
+	await process_frame
 
 
 func _step() -> int:

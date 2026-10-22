@@ -441,8 +441,9 @@ func _to_pick() -> void:
 	await _press_node("CallPanelHit")
 	await _wait_step(STEP_ARRIVE, 3000)
 	await _wait_step(STEP_TAKE_RX, 3000)   # 清单落窗台是自动的
-	await _press_node("RxPaperHit")        # 取清单
-	await _press_node("RxPaperHit")        # 放下清单
+	await _press_paper()                   # 取清单 → 4
+	await _press_paper()                   # 举起清单（M24 子态，不推进）
+	await _press_paper()                   # 放下清单 → 5
 	_expect(_step() == STEP_PICK, "（前置）到达取药步", _step_name())
 
 
@@ -481,6 +482,29 @@ func _press_node_pos(pos: Vector3) -> void:
 	_it.call("reset_guard")
 	_press_raw()
 	await physics_frame
+
+
+## 纸质清单的按键（M24）。举起态下纸在自己的 `_input()` 里消费 F，
+## 而 `_press_raw()` 直接调 InputRouter，绕过了视口分发 —— 必须走真实输入链路
+func _press_paper() -> void:
+	var n: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	if n == null:
+		_expect(false, "找到纸质清单代理")
+		return
+	await physics_frame
+	_aim(n.global_position)
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
+	_it.call("reset_guard")
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.device = -1
+	e.pressed = true
+	Input.parse_input_event(e)
+	await physics_frame
+	await process_frame
 
 
 func _aim(pos: Vector3) -> void:

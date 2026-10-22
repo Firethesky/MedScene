@@ -181,12 +181,18 @@ func _check_round() -> void:
 	# 3 清单落窗台（自动）→ 取清单
 	await _wait_step(STEP_TAKE_RX, 3000)
 	_expect(_step() == STEP_TAKE_RX, "清单落窗台 → 3 取清单（自动）", _step_name())
-	await _press_node("RxPaperHit")
+	await _press_paper()
 	_expect(_step() == STEP_VERIFY_ID, "F · 取清单 → 4 核对姓名", _step_name())
 
-	# 4 核对姓名 → 取药（放下清单）
-	await _press_node("RxPaperHit")
+	# 4 核对姓名：第一次按 F 把纸举到眼前（M24 的子态，步骤不动）
+	await _press_paper()
+	_expect(_step() == STEP_VERIFY_ID, "F · 举起清单不推进步骤", _step_name())
+	_expect(bool(_router.call("is_ui_locked")), "举起时占 UI 锁")
+
+	# 4.1 再按 F 放下（= 核对完成）→ 取药
+	await _press_paper()
 	_expect(_step() == STEP_PICK, "F · 放下清单 → 5 取药", _step_name())
+	_expect(not bool(_router.call("is_ui_locked")), "放下后释放 UI 锁")
 	_expect(int(_cl.call("item_count")) == 3, "清单渲染 3 项", str(_cl.call("item_count")))
 	_expect(bool(_cl.get("visible")), "取药步自动展开清单")
 	_expect(not bool(_router.call("is_ui_locked")),
@@ -221,6 +227,10 @@ func _check_round() -> void:
 	_expect(not bool((boxes[0] as Node).call("is_taken")), "第 1 盒仍未取（顺序正确）")
 
 	await _press_node_pos((boxes[0] as Node3D).global_position)
+	# 等盒子真的离开格位再数。`_press_node_pos` 只等一个物理帧，而飞行时长是
+	# 0.05 s —— headless 下几帧的时间远小于它，直接数会读到「还没起飞」的 2。
+	# 这条断言历史上偶发失败（改动前就有），判据本身没错，是采样太早
+	await _wait_seconds(0.10)
 	_expect(_in_cabinet() == 1, "再取第 1 盒 → 柜中剩 1 盒", str(_in_cabinet()))
 	await _press_node_pos((boxes[2] as Node3D).global_position)
 	_expect(_step() == STEP_PICK, "三盒取完仍停在取药（等扫描出库）", _step_name())
@@ -307,8 +317,9 @@ func _to_pick() -> void:
 	await _press_node("CallPanelHit")
 	await _wait_step(STEP_ARRIVE, 3000)
 	await _wait_step(STEP_TAKE_RX, 3000)   # 清单落窗台是自动的
-	await _press_node("RxPaperHit")        # 取清单
-	await _press_node("RxPaperHit")        # 放下清单
+	await _press_paper()                    # 取清单 → 4
+	await _press_paper()                    # 举起清单（不推进）
+	await _press_paper()                    # 放下清单 → 5
 	_expect(_step() == STEP_PICK, "（前置）到达取药步", _step_name())
 
 
@@ -318,6 +329,33 @@ func _press_node(n: String) -> void:
 		_expect(false, "找到代理 %s" % n)
 		return
 	await _press_node_pos(node.global_position)
+
+
+## 纸质清单的按键（M24）。
+##
+## **不能用 `_press_raw()`**：它直接调 `InputRouter._input()`，绕过了视口的事件分发。
+## 纸在举起态是在自己的 `_input()` 里消费 F 的（那时 UI 锁为真，路由器本来也不转发），
+## 直接调路由器等于「按了但纸收不到」—— 流程会卡在第 5 步。
+## `Input.parse_input_event()` 走完整链路：视口 → RxPaper._input → 放下 + paper_down。
+func _press_paper() -> void:
+	var n: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	if n == null:
+		_expect(false, "找到纸质清单代理")
+		return
+	await physics_frame
+	_aim(n.global_position)
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
+	_it.call("reset_guard")
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.device = -1
+	e.pressed = true
+	Input.parse_input_event(e)
+	await physics_frame
+	await process_frame
 
 
 func _press_node_pos(pos: Vector3) -> void:

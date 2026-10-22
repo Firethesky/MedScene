@@ -505,8 +505,10 @@ func _build_equipment(root: Node3D) -> void:
 		eq.add_child(cd)
 
 	# --- 药品暂存区（中前）---
+	# M24：暂存盘右移到 +0.30，把「桌面正前方中央」让给纸质清单。
+	# 定案见 DESIGN_V3 §5.1（B3）：纸落在桌面正中，暂存区在它右边
 	_box(eq, "DrugStagingTray", Vector3(0.40, 0.02, 0.28),
-		Vector3(-0.10, DESK_TOP + 0.01, -0.30), tray_m)
+		Vector3(0.30, DESK_TOP + 0.01, -0.30), tray_m)
 
 	# --- 扫描仪（右后）---
 	var sc_x := 0.85
@@ -626,7 +628,9 @@ func _build_anchors(root: Node3D) -> void:
 		"PatientStop": Vector3(PATIENT_STOP_X, 0, PATIENT_STOP_Z),
 		"CallPanel": Vector3(-0.80, DESK_TOP + 0.08, -0.28),
 		"Monitor": Vector3(-0.80, DESK_TOP + 0.36, -0.70),
-		"DrugStaging": Vector3(-0.10, DESK_TOP + 0.02, -0.30),
+		"DrugStaging": Vector3(0.30, DESK_TOP + 0.02, -0.30),
+		# 纸质清单的桌面落点（M24）：桌面正前方中央，台面上方 2 mm（避免与台面 z-fighting）
+		"PaperDesk": Vector3(0.0, DESK_TOP + 0.002, -0.30),
 		"Scanner": Vector3(0.85, DESK_TOP + 0.14, -0.68),
 		"ScanArea": Vector3(0.85, DESK_TOP + 0.01, -0.32),
 		"DeliveryArea": Vector3(0.25, SILL_TOP + 0.01, -1.20),

@@ -332,7 +332,9 @@ func _advance_to(target: int) -> void:
 			STEP_ARRIVE:
 				await _wait_step(STEP_TAKE_RX, 3000)
 			STEP_TAKE_RX, STEP_VERIFY_ID:
-				await _aim_press(_node_pos("RxPaperHit"))
+				# M24：纸有三个子态（窗台 / 桌面 / 举起）。同一张纸按三次：
+				# 取清单 → 举起 → 放下。循环每转一圈按一次，状态自己会往前走
+				await _press_paper()
 			STEP_PICK:
 				# 取药步的出口是扫描出库；取满三盒后按扫描台
 				var b: Node3D = _pending_box()
@@ -426,6 +428,28 @@ func _aim_press(pos: Vector3) -> void:
 		await process_frame
 	_it.call("refresh")
 	await _press_f()
+
+
+## 纸质清单的按键（M24）。举起态下纸在自己的 `_input()` 里消费 F，
+## 而 `_press_f()` 直接调 InputRouter，绕过了视口分发 —— 必须走真实输入链路
+func _press_paper() -> void:
+	var n: Node3D = _station.get_node_or_null("RxPaperHit") as Node3D
+	if n == null:
+		_expect(false, "找到纸质清单代理")
+		return
+	_aim(n.global_position)
+	for i in 12:
+		await process_frame
+	_it.call("refresh")
+	_it.call("reset_guard")
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.device = -1
+	e.pressed = true
+	Input.parse_input_event(e)
+	await physics_frame
+	await process_frame
 
 
 func _press_f() -> void:

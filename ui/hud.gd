@@ -34,6 +34,12 @@ const STEP_GUIDE_ANCHOR := 0.50
 @onready var _counsel: CounselPanel = $CounselPanel
 @onready var _review: ReviewPanel = $ReviewPanel
 
+## Tab 清单面板是否挂载（M24）。第三轮的清单是 3D 纸，面板只剩调试用途 ——
+## 两套清单必然不同步，而且 V3 明确「清单不打勾」，面板的勾选语义已经失效。
+## 判据用 `OS.is_debug_build()`：验收脚本跑在编辑器/调试版上，面板还在；
+## 导出的正式演示版里它根本不存在，观众不会看到右边那张卡片。
+var dev_checklist := OS.is_debug_build()
+
 var _prompt_tween: Tween
 var _toast_tween: Tween
 var _guide_tween: Tween
@@ -81,6 +87,11 @@ func _ready() -> void:
 	EventBus.review_requested.connect(_on_review_requested)
 	_toggle_btn.pressed.connect(toggle_checklist)
 	_checklist.row_clicked.connect(_on_row_clicked)
+	if not dev_checklist:
+		# 不 queue_free：`get_checklist()` 是验收与药品信息面板的取数入口，
+		# 释放掉会让调试版之外的调用方拿到已释放对象。隐藏 + 拒绝打开就够了
+		_toggle_btn.visible = false
+		_checklist.visible = false
 	_on_step_changed(Director.current_step, {})
 
 
@@ -104,6 +115,8 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ 对外接口
 
 func toggle_checklist() -> void:
+	if not dev_checklist:
+		return
 	_checklist.toggle()
 
 
@@ -151,6 +164,8 @@ func _on_round_reset() -> void:
 func _on_panel_requested(panel: StringName, open: bool, passive: bool) -> void:
 	match String(panel):
 		"checklist":
+			if not dev_checklist:
+				return
 			if open:
 				_checklist.open(passive)
 			else:
