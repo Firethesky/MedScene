@@ -116,6 +116,8 @@ func _on_proxy_interact(_node: Node) -> void:
 				_take_next_drug()
 			else:
 				Director.request(&"checkout")
+				# M27：三段动画（飞行 / 扫描 / 打包）演完才迁移到交付
+				await _wait_step(7)
 		Director.Step.DELIVER:
 			Director.request(&"deliver")
 		_:

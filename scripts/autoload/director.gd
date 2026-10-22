@@ -112,9 +112,15 @@ const FLOW := {
 			&"intercept": Step.IDLE,
 		},
 	},
+	# M27：`checkout` 从「接受即迁移」改成「接受但不迁移」。
+	#
+	# 一个动作要演三段（飞行 0.40 / 扫描 0.50 / 打包 0.60），期间步骤必须还停在
+	# 取药 —— 否则玩家按下的瞬间步骤条就跳到交付，而画面上的药盒还在半空。
+	# 真正的出口是 `pack_done`：由 Station 在三段动画全部结束后提交。
+	# 这样「动画没演完就迁移」在结构上不可能发生，而不是靠时序约定。
 	Step.PICK: {
-		"accept": {&"checkout": Step.DELIVER},
-		"in_place": [&"return_drug"],
+		"accept": {&"pack_done": Step.DELIVER},
+		"in_place": [&"return_drug", &"checkout"],
 	},
 	Step.NOTIFY: {
 		# 并发格：没有独立出口。告知用法是 DELIVER 行里的 in_place。
@@ -135,6 +141,7 @@ const ACTION_LABELS := {
 	&"paper_down": "放下清单",
 	&"intercept": "拦截",
 	&"checkout": "扫描出库",
+	&"pack_done": "打包完成",
 	&"return_drug": "放回柜台",
 	&"counsel": "告知用法",
 	&"deliver": "交付",
@@ -236,6 +243,11 @@ var rng := RandomNumberGenerator.new()
 ## 本轮身份（M23）。进入 CALL 时掷一次，`_cleanup_round()` 清空。
 var identity: RoundIdentity
 
+## 打包中（M27）。`checkout` 被接受后置真，`pack_done` 或复位时清掉。
+## 放在 Director 而不是 Station：它是**流程状态**（「这一步正在结束中」），
+## 与 `_pending` 同一性质；Station 只负责演动画。
+var _packing := false
+
 ## 本轮正常结束、复盘尚未打开。reset() 会清掉它，
 ## 避免「复位后 0.4 s 又弹出上一轮的复盘」。
 var _review_pending := false
@@ -333,6 +345,10 @@ func _guard(action: StringName) -> bool:
 	match action:
 		&"intercept":
 			return is_name_mismatch()
+		&"checkout":
+			# 打包中再按一次扫描台：拒绝（验收 ②）。没有这道闸，
+			# 连按会跑两条协程、叠出两个纸袋
+			return not _packing
 		_:
 			return true
 
@@ -344,9 +360,9 @@ func _apply_facts(action: StringName) -> void:
 		&"paper_down":
 			# 放下清单 = 核对过姓名（第三轮没有单独的「核对」按钮）
 			_record.id_checked = true
-		&"checkout":
-			# 扫描出库：三盒药从暂存区归位到扫描区（M27 会扩成三段动画）
-			EventBus.checkout_started.emit()
+		&"pack_done":
+			# 三段动画结束，打包完成 —— 这一下才允许迁移
+			_packing = false
 		&"deliver":
 			_record.delivered = true
 		&"intercept":
@@ -377,6 +393,14 @@ func _apply_in_place(action: StringName) -> bool:
 			# 第三轮：错药放回柜台。**不迁移**——取药步还没结束。
 			# 具体哪一盒飞回格位由 M25 的 Station 做；Director 只裁决「这一步允许它」。
 			EventBus.drug_returned.emit()
+			return true
+		&"checkout":
+			# M27：扫描出库并打包。接受后**不迁移**，只置打包中并广播 ——
+			# Station 演完三段动画再提交 `pack_done`。
+			# 这里置 `_packing` 是为了让第二次按下被 `_guard()` 拒掉：
+			# 否则连按两下会同时跑两条打包协程，纸袋会叠出两个。
+			_packing = true
+			EventBus.checkout_started.emit()
 			return true
 		_:
 			return false
@@ -540,6 +564,11 @@ func is_pending() -> bool:
 	return _pending
 
 
+## 是否正在打包（M27）。验收与调试读它
+func is_packing() -> bool:
+	return _packing
+
+
 func set_prescription(rx: Prescription) -> void:
 	prescription = rx
 
@@ -576,6 +605,9 @@ func step_index(key: String) -> int:
 
 func jump_to(step: int, reason: String = "") -> void:
 	print("[Director] jump_to → %s（%s）" % [String(STEP_NAMES.get(step, "?")), reason])
+	# 跳步是调试入口，可能从「打包中」跳到别处：不清这个标记，
+	# 之后的 `checkout` 会被永远拒掉（表现是「扫描台按不动了」）
+	_packing = false
 	_go_to(step, true)
 
 
@@ -663,6 +695,7 @@ func _go_to(step: int, force: bool = false) -> void:
 func _cleanup_round() -> void:
 	_gen += 1
 	_pending = false
+	_packing = false
 	_checked_idx.clear()
 	# 身份随复位清空：每轮叫号时重掷（M23）。清空而不是留着旧值 ——
 	# 留着的话，复位后未叫号就能拦截，而且面板会显示上一位患者。
@@ -894,4 +927,6 @@ func _on_checklist_toggled(index: int, checked: bool) -> void:
 
 func _blocked_text(action: StringName) -> String:
 	var label := String(ACTION_LABELS.get(action, String(action)))
+	if action == &"checkout" and _packing:
+		return "正在打包，请稍候"
 	return "现在不需要「%s」，当前是「%s」" % [label, step_name()]

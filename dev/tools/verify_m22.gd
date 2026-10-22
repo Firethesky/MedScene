@@ -159,7 +159,11 @@ func _check_walk() -> void:
 
 	_step_expect(&"receive_rx", 4, "取清单 → 核对姓名")
 	_step_expect(&"paper_down", 5, "核对完成 → 取药")
-	_step_expect(&"checkout", 7, "扫描出库 → 交付（不是第 7 步）")
+	# M27：`checkout` 不再「按下即迁移」—— 它演三段动画（飞行 / 扫描 / 打包），
+	# 由 `pack_done` 收尾。这里等它落地，判据仍然是「落到交付而不是第 7 步」
+	_expect(bool(_director.call("request", &"checkout")), "扫描出库被接受")
+	await _wait_until_step(7, 3.0)
+	_expect(_step() == 7, "扫描出库（三段动画后）→ 交付（不是第 7 步）", _step_name())
 
 	# 交付走延迟迁移（loop_delay 已压到 0.05）
 	var ok := bool(_director.call("request", &"deliver"))
@@ -344,6 +348,8 @@ func _to_step(step: int) -> void:
 	if step <= 5:
 		return
 	_director.call("request", &"checkout")
+	# M27：等三段动画演完（否则后面按交付会被拒）
+	await _wait_until_step(7, 3.0)
 
 
 func _to_deliver() -> void:
@@ -361,6 +367,13 @@ func _step_name() -> String:
 
 func _wait(sec: float) -> void:
 	await create_timer(sec).timeout
+
+
+## 等步骤落到 target（M27 起 checkout 是异步的三段动画）
+func _wait_until_step(target: int, timeout: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while _step() != target and Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
+		await process_frame
 
 
 func _expect(ok: bool, label: String, detail: String = "") -> void:

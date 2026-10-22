@@ -35,6 +35,8 @@ const DWELL := 1.5
 ## Station 的 place_time / deliver_time
 const PLACE_TIME := 0.40
 const DELIVER_TIME := 0.70
+## M27 的扫描 + 打包两段（scan_time 0.50 + pack_time 0.60）
+const PACK_TOTAL := 1.10
 
 var _fail := 0
 var _scene: Node3D
@@ -118,7 +120,8 @@ func _run() -> void:
 ## 只要它远小于 600 s，剩下的就完全由人控 —— 讲快讲慢都不会「来不及」或「超时」。
 func _check_duration_budget() -> void:
 	print("[①] 时长预算")
-	var flight := 3.0 * (PLACE_TIME + 0.05) + DELIVER_TIME + 0.10
+	# 三次取药飞行 + 一次扫描打包 + 交付飞行（M27 起 checkout 自身要演 1.5 s）
+	var flight := 3.0 * (PLACE_TIME + 0.05) + PACK_TOTAL + PLACE_TIME + DELIVER_TIME + 0.10
 	var auto_total := SLIDE_IN + flight + LOOP_DELAY + REVIEW_DELAY
 	_expect(auto_total <= 15.0,
 		"自动推进总时长 ≤ 15 s（其余由讲解人控）", "%.1f s" % auto_total)
@@ -408,9 +411,12 @@ func _one_round(with_counsel: bool) -> Dictionary:
 			await process_frame
 	await _wait(0.1)
 
-	# 4 扫描出库并打包（本步出口）→ 等落位音
+	# 4 扫描出库并打包（本步出口）→ 等三段动画演完（M27）
 	_director.call("request", &"checkout")
-	await _wait(PLACE_TIME + 0.25)
+	var t0 := Time.get_ticks_msec()
+	while int(_director.get("current_step")) != STEP_DELIVER \
+			and Time.get_ticks_msec() - t0 < 4000:
+		await process_frame
 	await process_frame
 
 	# 5 交付步：可选告知

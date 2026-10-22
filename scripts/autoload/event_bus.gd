@@ -30,6 +30,14 @@ signal step_changed(step: int, payload: Dictionary)
 ## M27 会把这里扩成「飞行 → 扫描 → 打包」三段。
 signal checkout_started
 
+## 打包开始（M27）。药盒已飞到扫描区、扫描完成，纸袋刚张开。
+## M31 的「打包」音效订阅它 —— 与 `checkout_started`（玩家按下那一刻）分开：
+## 一个动作走三个阶段，声音要落在「打包」这一段，不是按下的那一下。
+signal pack_started
+
+## 打包完成（M27）。此刻药盒已进袋、袋口已折，下一步才允许迁移到交付。
+signal pack_finished
+
 ## 本轮身份已掷出（M23）。叫号面板、处方单（M24）、患者模型（M30）都订阅它。
 ## 发出时机是**进入 CALL 的那一帧** —— 早于患者出现，晚于处方加载。
 signal round_identity_ready(identity)

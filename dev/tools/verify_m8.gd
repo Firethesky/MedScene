@@ -91,6 +91,10 @@ func _run() -> void:
 
 	# 动画压到最短：headless 下 delta 走得比真实时间慢
 	_station.set("pick_time", 0.01)
+	# M27：扫描出库是三段动画，验收里压到毫秒级（否则每轮多等 1.5 s）
+	_station.set("place_time", 0.02)
+	_station.set("scan_time", 0.02)
+	_station.set("pack_time", 0.03)
 	# 患者由 M9 的 PatientStage 驱动，时长在它身上
 	_stage.set("slide_in_time", 0.01)
 	_stage.set("slide_out_time", 0.01)
@@ -224,8 +228,10 @@ func _check_round_trip(tag: String) -> void:
 	_expect(_step() == STEP_PICK, "三盒取完仍停在取药（等扫描出库）", _step_name())
 
 	# 7 扫描出库 → 交付（本步的出口）
+	# M27：一个动作三段动画（飞行 / 扫描 / 打包），步骤条演完才动
 	await _press_f()
-	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 8 交付", _step_name())
+	await _wait_step(STEP_DELIVER, 6000)
+	_expect(_step() == STEP_DELIVER, "F · 扫描出库（三段动画后）→ 8 交付", _step_name())
 	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
 
 	# 8 交付 → 延迟 → 回到第 1 步

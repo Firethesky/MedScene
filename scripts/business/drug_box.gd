@@ -201,6 +201,15 @@ func set_highlight(on: bool) -> void:
 		Director.note_name_checked(index)
 
 
+## 装进纸袋（M27）。装袋之后这盒药既看不见也点不到 ——
+## 只把 `visible` 设假是不够的：命中体还在袋子里，准星会停在上面并弹出
+## 「按 F · 放回柜台」，而玩家看到的只是一个纸袋（第一版实测到的现象）。
+func seal_in_bag() -> void:
+	visible = false
+	enabled = false
+	collision_layer = 0
+
+
 ## 之后的两段路程（暂存区 → 扫描区 → 交付区）
 ##
 ## 必须先杀掉在飞的补间：两条补间同时写同一个 global_position 时，

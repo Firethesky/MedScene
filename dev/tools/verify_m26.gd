@@ -320,7 +320,10 @@ func _to_deliver() -> void:
 	_director.call("request", &"paper_down")
 	await _wait(0.7)
 	_director.call("request", &"checkout")
-	await _wait(0.1)
+	# M27：扫描打包三段动画，等它落到交付
+	var t0 := Time.get_ticks_msec()
+	while _step() != STEP_DELIVER and Time.get_ticks_msec() - t0 < 3000:
+		await create_timer(0.03).timeout
 
 
 func _anchor(n: String) -> Vector3:

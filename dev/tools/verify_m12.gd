@@ -367,8 +367,8 @@ func _one_round() -> int:
 	if _step() != 5:
 		bad += 1
 
-	await _act("ScannerHit")            # 扫描出库 → 8
-	if _step() != 7:
+	await _act("ScannerHit")            # 扫描出库 → 8（M27：三段动画后才迁移）
+	if not await _wait_step(7, 900):
 		bad += 1
 	await _act("DeliveryHit")
 	if not await _wait_step(0, 900):

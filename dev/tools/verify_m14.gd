@@ -27,6 +27,7 @@ const STEP_TAKE_RX := 3
 const STEP_VERIFY_ID := 4
 const STEP_PICK := 5
 const STEP_DELIVER := 7
+const STEP_NOTIFY := 6
 
 const PHASE_RUNNING := 0
 const PHASE_REVIEW := 1
@@ -108,58 +109,90 @@ func _run() -> void:
 # ------------------------------------------------------------------ 迁移表
 
 func _check_flow_table() -> void:
-	print("[迁移表] 8 步仍闭合，DELIVER 多一个原地动作")
+	print("[迁移表] 8 步仍闭合，出口写在 accept 映射里")
 	var consts: Dictionary = (_director.get_script() as Script).get_script_constant_map()
 	var flow: Dictionary = consts.get("FLOW", {})
 	_expect(flow.size() == 8, "FLOW 仍为 8 条", str(flow.size()))
 
+	# M22 起 accept 是「动作 → next」的映射，不再是数组 + 单一 next。
+	# 这条断言原来比较 `accept == ["deliver"]`，M22 之后每次都抛
+	# 「Invalid operands Dictionary and Array」并把整个函数打断 —— 四条断言静默消失。
+	# 这正是项目里记过的「假绿」：套件报通过，其实什么都没验。
+	var bad_shape := 0
+	for s2: int in flow.keys():
+		if not ((flow[s2] as Dictionary).get("accept", null) is Dictionary):
+			bad_shape += 1
+	_expect(bad_shape == 0, "每行的 accept 都是映射", "%d 行不是" % bad_shape)
+
 	var deliver: Dictionary = flow.get(STEP_DELIVER, {})
-	_expect(deliver.get("accept", []) == [&"deliver"], "DELIVER.accept = [deliver]",
-		str(deliver.get("accept")))
-	_expect(deliver.get("in_place", []) == [&"counsel"], "DELIVER.in_place = [counsel]",
-		str(deliver.get("in_place")))
-	_expect(int(deliver.get("next", -1)) == STEP_IDLE, "DELIVER.next 仍是 IDLE",
-		str(deliver.get("next")))
+	var d_accept: Dictionary = deliver.get("accept", {})
+	_expect(int(d_accept.get(&"deliver", -1)) == STEP_IDLE,
+		"DELIVER.accept = {deliver: IDLE}", str(d_accept))
+	_expect((deliver.get("in_place", []) as Array).has(&"counsel"),
+		"DELIVER.in_place 含 counsel", str(deliver.get("in_place")))
 
+	# M27：取药步的出口是 pack_done（三段动画演完才迁移），checkout 是原地动作
+	var pick: Dictionary = flow.get(STEP_PICK, {})
+	var p_accept: Dictionary = pick.get("accept", {})
+	var p_inplace: Array = pick.get("in_place", [])
+	_expect(int(p_accept.get(&"pack_done", -1)) == STEP_DELIVER,
+		"PICK.accept = {pack_done: DELIVER}", str(p_accept))
+	_expect(p_inplace.has(&"checkout"), "PICK.in_place 含 checkout（M27）", str(p_inplace))
+	_expect(p_inplace.has(&"return_drug"), "PICK.in_place 含 return_drug（M25）", str(p_inplace))
+
+	# 其余 6 步没有 in_place（取药与交付各有自己的原地动作）
 	var extra: Array[String] = []
-	for s: int in flow.keys():
-		if s == STEP_DELIVER:
+	for s3: int in flow.keys():
+		if s3 == STEP_DELIVER or s3 == STEP_PICK:
 			continue
-		if not (flow[s] as Dictionary).get("in_place", []).is_empty():
-			extra.append(str(s))
-	_expect(extra.is_empty(), "其余 7 步没有 in_place 动作", ", ".join(extra))
+		if not ((flow[s3] as Dictionary).get("in_place", []) as Array).is_empty():
+			extra.append(str(s3))
+	_expect(extra.is_empty(), "其余 6 步没有 in_place 动作", ", ".join(extra))
 
+	# 沿「第一个出口」走一遍主链。
+	#
+	# **主链只有 7 步**：第 7 步（`NOTIFY` 告知用法）是第 8 步的并发格，
+	# 它没有独立出口，也不该出现在主链上。第一版按「8 步都要走到」写，
+	# 走表时会在 DELIVER 之后又绕回 CALL —— 那不是缺陷，是并发格的结构。
 	var seen: Array[int] = []
 	var cur := STEP_IDLE
-	for i in 8:
+	while not seen.has(cur) and seen.size() < 9:
 		seen.append(cur)
-		cur = int((flow.get(cur, {}) as Dictionary).get("next", -1))
-	_expect(cur == STEP_IDLE, "走 8 步回到 IDLE", "停在 %d" % cur)
-	_expect(seen.size() == 8, "8 步不重复", str(seen))
+		var acc: Dictionary = (flow.get(cur, {}) as Dictionary).get("accept", {})
+		if acc.is_empty():
+			break
+		cur = int(acc.values()[0])
+	_expect(seen.size() == 7 and cur == STEP_IDLE, "主链 7 步闭合回到 IDLE",
+		"路径 %s → %d" % [str(seen), cur])
+	_expect(not seen.has(STEP_NOTIFY), "告知用法不在主链上（并发格）", str(seen))
 
 
 # ---------------------------------------------------------------- 交互接线
 
+## 交互物到动作的接线。
+##
+## M24 起纸质清单不再是 `StepProxy`（一步两个子态，表表达不了），
+## 它的「哪一步做什么」在 `RxPaper` 里；这里只验代理存在与身份。
+## M26 起喇叭承担拦截与告知 —— 这是「一个物件两个步骤两个动作」的第三个实例。
 func _check_proxy_wiring() -> void:
-	print("[接线] 处方单在交付步承担「告知用药」")
+	print("[接线] 清单代理 / 喇叭 / 交付区")
 	var rx: Node = _station.get_node_or_null("RxPaperHit") if _station != null else null
 	_expect(rx != null, "存在 RxPaperHit 代理")
-	if rx == null:
-		return
-	var actions: Dictionary = rx.get("actions")
-	# 第三轮：处方单只负责「取清单 / 放下清单」；告知用法挪到窗台喇叭（M26）。
-	_expect(actions.get(STEP_TAKE_RX) == &"receive_rx", "取清单步 → receive_rx",
-		str(actions.get(STEP_TAKE_RX)))
-	_expect(actions.get(STEP_VERIFY_ID) == &"paper_down", "核对姓名步 → paper_down",
-		str(actions.get(STEP_VERIFY_ID)))
-	# 「告知用法」仍然是交付步的原地动作，只是触发物换了 —— 判据落在迁移表上
-	var consts: Dictionary = (_director.get_script() as Script).get_script_constant_map()
-	var flow: Dictionary = consts.get("FLOW", {})
-	var deliver_row: Dictionary = flow.get(STEP_DELIVER, {})
-	_expect((deliver_row.get("in_place", []) as Array).has(&"counsel"),
-		"告知用法仍是交付步的 in_place（触发物由 M26 的喇叭承担）",
-		str(deliver_row.get("in_place", [])))
-	var delivery: Node = _station.get_node_or_null("DeliveryHit")
+	if rx != null:
+		_expect(String(rx.get("id")) == "rx_paper", "清单代理 id = rx_paper",
+			String(rx.get("id")))
+		_expect(rx.get_parent() == _station, "清单代理是 Station 的直接子节点")
+
+	var sp: Node = _station.get_node_or_null("SpeakerHit") if _station != null else null
+	_expect(sp != null, "存在 SpeakerHit 代理（M26）")
+	if sp != null:
+		var actions: Dictionary = sp.get("actions")
+		_expect(actions.get(STEP_VERIFY_ID) == &"intercept", "核对姓名步 → intercept",
+			str(actions.get(STEP_VERIFY_ID)))
+		_expect(actions.get(STEP_DELIVER) == &"counsel", "交付步 → counsel",
+			str(actions.get(STEP_DELIVER)))
+
+	var delivery: Node = _station.get_node_or_null("DeliveryHit") if _station != null else null
 	_expect(delivery != null and (delivery.get("actions") as Dictionary).get(STEP_DELIVER) == &"deliver",
 		"交付区仍负责 deliver")
 
@@ -357,6 +390,8 @@ func _to_deliver(counsel: bool) -> void:
 			(b as Node).call("execute")
 	await process_frame
 	_director.call("request", &"checkout")      # 扫描出库并打包
+	# M27：三段动画演完才迁移到交付
+	await _wait_step(7)
 	await process_frame
 	if counsel:
 		_director.call("request", &"counsel")

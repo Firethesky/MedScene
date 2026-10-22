@@ -25,6 +25,7 @@ const STEP_ARRIVE := 2
 const STEP_TAKE_RX := 3
 const STEP_VERIFY_ID := 4
 const STEP_PICK := 5
+const STEP_DELIVER := 7
 
 ## 位置比较容差（米）
 const EPS := 0.001
@@ -32,6 +33,7 @@ const EPS := 0.001
 var _fail := 0
 var _scene: Node3D
 var _stage: Node
+var _station: Node
 var _rig: Node
 var _bus: Node
 var _director: Node
@@ -92,6 +94,13 @@ func _run() -> void:
 	_guidance_label = _hud.get_node_or_null("Root/Guidance") as Label
 
 	# 动画压到最短：headless 下 delta 走得比真实时间慢
+	_station = _scene.get_node_or_null("Main/Station")
+	if _station == null:
+		_expect(false, "主场景存在 Station")
+	else:
+		_station.set("place_time", 0.02)
+		_station.set("scan_time", 0.02)
+		_station.set("pack_time", 0.03)
 	_stage.set("slide_in_time", 0.03)
 	_stage.set("slide_out_time", 0.03)
 	_director.set("loop_delay", 0.02)
@@ -281,6 +290,13 @@ func _check_guidance() -> void:
 	_expect(left == -1, "目标在左侧 → side = -1", str(left))
 
 	# 2 投影判定：正对窗口时患者在画面内，转身后不在
+	_station = _scene.get_node_or_null("Main/Station")
+	if _station == null:
+		_expect(false, "主场景存在 Station")
+	else:
+		_station.set("place_time", 0.02)
+		_station.set("scan_time", 0.02)
+		_station.set("pack_time", 0.03)
 	_stage.set("slide_in_time", 0.03)
 	_stage.call("debug_spawn", 0)
 	await _wait_until(func() -> bool: return bool(_stage.call("is_arrived")), 4000)
@@ -348,7 +364,8 @@ func _drive_round(idx: int) -> void:
 			(b as Node).call("execute")
 	await process_frame
 	_director.call("request", &"checkout")
-	await process_frame
+	# M27：扫描打包要演完三段才迁移，不能按下即交付
+	await _wait_step(STEP_DELIVER, 6000)
 	_director.call("request", &"deliver")
 	await _wait_step(STEP_IDLE, 4000)
 	_expect(int(_stage.call("actor_count")) == 0, "第 %d 轮结束：患者已移除" % idx,

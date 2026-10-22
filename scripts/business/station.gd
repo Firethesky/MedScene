@@ -49,6 +49,14 @@ const DELIVER_ARC := 0.24
 ## 扫描灯带闪一下的时长
 @export var flash_time := 0.50
 
+## M27 三段时序。全部 @export：验收要把它们压到几十毫秒，
+## 否则 `verify_m27` 每跑一次打包就要等 1.5 s。
+## 0.40 / 0.50 / 0.60 是 DESIGN_V3 §2-M27 定的节奏：
+## 飞行要看得清「药在移动」，扫描要有停顿（观众读到「在扫」），
+## 打包最长（袋子张开 → 三盒进袋 → 折口）。
+@export var scan_time := 0.50
+@export var pack_time := 0.60
+
 var _main: Node3D
 var _boxes: Array[DrugBox] = []
 ## 形似药（M18）。与 `_boxes` 一起重建 —— 它们必须成对出现，
@@ -66,6 +74,8 @@ var _rx_hit: RxPaperHit
 var _speaker_proxy: StepProxy
 ## 喇叭口的材质。高亮作用在它上面，见 `_build_speaker()`
 var _speaker_mat: StandardMaterial3D
+## 纸袋（M27）。打包阶段建、交付或复位时清
+var _bag: Node3D
 
 ## 重建代数：交付飞行的收尾协程只在「期间没有重建过」时才销毁药盒，
 ## 否则会把下一轮刚建出来的盒子删掉
@@ -303,6 +313,9 @@ func _on_checkout_started() -> void:
 
 
 func _on_round_reset() -> void:
+	# 纸袋必须先清：它是打包协程建的，复位时协程已被 `_gen` 作废，
+	# 没人会再来收拾它 —— 留着就是「下一轮开局桌上多一个袋子」
+	_clear_bag()
 	_rebuild_boxes()
 	_update_equipment(int(Director.current_step))
 
@@ -381,45 +394,166 @@ func pulse_count() -> int:
 
 # --------------------------------------------- 药品动作（T10.3 / T10.5 / T10.7）
 
-## 放入扫描区：药品从暂存区飞到扫描区并排好（T10.5 的「归位与排列」）
+## 扫描出库并打包（M27）：一个动作三段动画。
+##
+##   阶段 1 飞行（place_time 0.40）  已取的药从暂存区飞到扫描区
+##   阶段 2 扫描（scan_time  0.50）  灯带闪、屏幕切「已出库」
+##   阶段 3 打包（pack_time  0.60）  纸袋张开 → 药飞进袋 → 袋口折上
+##
+## 三段演完才提交 `pack_done`，步骤条在此之前一直停在取药 ——
+## 玩家按下的瞬间就跳到「交付」的话，画面上的药还在半空（验收 ④）。
+##
+## **只搬「已取」的盒子**（`is_taken()`）：需求 §4.3 说系统不数数，
+## 取了两盒也能扫描交付；柜上没拿的那盒必须留在柜上，
+## 不能被这一趟顺手捎走 —— 那会让「缺药」这个错误在画面上消失。
 func _arrange_on_scan_area() -> void:
-	var base: Vector3 = _anchor("ScanArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
-	var n := _boxes.size()
-	for i in n:
-		var b: DrugBox = _boxes[i]
-		if not is_instance_valid(b):
-			continue
-		b.move_to(base + _row_offset(i, n, 0.14), PLACE_ARC, place_time)
-
-	# 落位之后再响一次：飞行途中打环会被盒子挡住，落定那一刻才看得清
+	_gen += 1
 	var gen := _gen
+	var base: Vector3 = _anchor("ScanArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
+
+	var picked: Array[DrugBox] = []
+	for b in _boxes:
+		if is_instance_valid(b) and b.is_taken():
+			picked.append(b)
+	var n := picked.size()
+
+	# 阶段 1：飞行
+	for i in n:
+		picked[i].move_to(base + _row_offset(i, n, 0.14), PLACE_ARC, place_time)
 	await get_tree().create_timer(place_time + 0.05).timeout
 	if gen != _gen:
 		return
+	# 落位之后再响一次：飞行途中打环会被盒子挡住，落定那一刻才看得清
 	_pulse(base + Vector3(0.0, 0.01, 0.0), PulseRing.DEFAULT_COLOR, 0.08, 0.26, 0.45)
 	# M20：落位音与扩散环同一时刻。两者都是「落定了」的反馈，
 	# 差一帧就会被听成两件事
 	EventBus.drug_placed.emit()
 
+	# 阶段 2：扫描
+	_flash_beam()
+	await get_tree().create_timer(scan_time).timeout
+	if gen != _gen:
+		return
+
+	# 阶段 3：打包
+	EventBus.pack_started.emit()
+	# 纸袋落在扫描区台面上（不是「药盒中心高度」）：用 ScanArea 锚点本身，
+	# 不用 base —— base 抬了半个盒高，袋底会浮在台面上方 5 cm
+	_open_bag(_anchor("ScanArea"))
+	await get_tree().create_timer(pack_time * 0.45).timeout
+	if gen != _gen:
+		return
+	var bag_pos: Vector3 = base + Vector3(0.0, 0.10, 0.0)
+	for i in n:
+		picked[i].move_to(bag_pos + Vector3(0.0, 0.0, 0.01 * float(i)), 0.05,
+			pack_time * 0.45)
+	await get_tree().create_timer(pack_time * 0.55 + 0.05).timeout
+	if gen != _gen:
+		return
+	_close_bag()
+	for b in picked:
+		if is_instance_valid(b):
+			b.seal_in_bag()
+	EventBus.pack_finished.emit()
+	Director.request(&"pack_done")
+
+
+## 纸袋（M27）。打包阶段出现、交付时被递出去。
+##
+## 为什么用道具而不是「药盒直接消失」：需求 §3.1 末段要的是「扫描出库并打包」，
+## 打包如果只是一个延时，观众看到的是三盒药凭空不见 —— 那是「被擦掉」，不是「装起来」。
+func _open_bag(base: Vector3) -> void:
+	_clear_bag()
+	var bag := Node3D.new()
+	bag.name = "DrugBag"
+	add_child(bag)
+	# 袋底贴扫描区台面：Body 的中心在 +0.09，所以根节点就放在台面高度
+	bag.global_position = base
+
+	var paper := StandardMaterial3D.new()
+	paper.albedo_color = Color(0.88, 0.85, 0.77)
+	paper.roughness = 0.92
+
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.24, 0.18, 0.14)
+	body.mesh = bm
+	body.material_override = paper
+	bag.add_child(body)
+	body.position = Vector3(0.0, 0.09, 0.0)
+
+	# 折口：张开时向上翻 70°，合上时转回 0（平放盖住袋口）
+	var flap := MeshInstance3D.new()
+	flap.name = "Flap"
+	var fm := BoxMesh.new()
+	fm.size = Vector3(0.24, 0.012, 0.13)
+	flap.mesh = fm
+	flap.material_override = paper
+	bag.add_child(flap)
+	flap.position = Vector3(0.0, 0.18, -0.065)
+	flap.rotation_degrees = Vector3(-70.0, 0.0, 0.0)
+
+	bag.scale = Vector3(0.72, 0.72, 0.72)
+	var tw := create_tween()
+	tw.tween_property(bag, "scale", Vector3.ONE, 0.14).set_ease(Tween.EASE_OUT)
+	_bag = bag
+
+
+func _close_bag() -> void:
+	if _bag == null or not is_instance_valid(_bag):
+		return
+	var flap: Node3D = _bag.get_node_or_null("Flap") as Node3D
+	if flap == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(flap, "rotation_degrees:x", 0.0, 0.14)
+
+
+## 清掉纸袋（复位与交付后各一次）。**不留残影**是验收 ⑤ 的判据：
+## 复位时纸袋还在，下一轮开局就多一个袋子，而且它不会自己消失。
+func _clear_bag() -> void:
+	if _bag != null and is_instance_valid(_bag):
+		_bag.queue_free()
+	_bag = null
+
 
 ## 交付：药品飞向窗口，患者同时滑出（M9 订阅 step_leaving 做那一半）
+##
+## 打包过就递纸袋（药已经在里面）；没打包过（跳步/异常路径）退回逐个药盒，
+## 不让「交付」这一步因为少了纸袋而什么都不动。
 func _deliver() -> void:
 	var base: Vector3 = _anchor("DeliveryArea") + Vector3(0.0, DrugBox.SIZE.y * 0.5 + 0.01, 0.0)
-	var n := _boxes.size()
 	_pulse(base + Vector3(0.0, 0.01, 0.0), Color(0.70, 0.92, 0.78), 0.12, 0.36, 0.60)
+
+	if _bag != null and is_instance_valid(_bag):
+		DrugFlight.fly(_bag as Node3D, base + Vector3(0.0, 0.05, 0.0), DELIVER_ARC, deliver_time)
+		# 飞完再销毁：交付的观感是「东西被递出去」，中途消失会很怪。
+		# 用代数守卫，避免这段时间里 round_reset 重建了药盒、这里把新的删掉。
+		var gen := _gen
+		await get_tree().create_timer(deliver_time + 0.1).timeout
+		if gen != _gen:
+			return
+		# M20：交付音在销毁之前发。销毁之后再发就是「场景里什么都没有时响一声」
+		EventBus.drug_delivered.emit()
+		_clear_bag()
+		for b in _boxes:
+			if is_instance_valid(b):
+				b.queue_free()
+		_boxes.clear()
+		return
+
+	var n := _boxes.size()
 	for i in n:
 		var b: DrugBox = _boxes[i]
 		if not is_instance_valid(b):
 			continue
 		b.move_to(base + _row_offset(i, n, 0.14), DELIVER_ARC, deliver_time)
 
-	# 飞完再销毁：交付的观感是「药被递出去」，中途消失会很怪。
-	# 用代数守卫，避免这段时间里 round_reset 重建了药盒、这里把新的删掉。
-	var gen := _gen
+	var gen2 := _gen
 	await get_tree().create_timer(deliver_time + 0.1).timeout
-	if gen != _gen:
+	if gen2 != _gen:
 		return
-	# M20：交付音在销毁之前发。销毁之后再发就是「场景里什么都没有时响一声」
 	EventBus.drug_delivered.emit()
 	for b in _boxes:
 		if is_instance_valid(b):
@@ -618,6 +752,11 @@ func pending_box_ordinal() -> int:
 ## 本轮药盒总数
 func pending_box_total() -> int:
 	return _boxes.size()
+
+
+## 当前纸袋（M27）。没有则 null。验收用它断言「打包产生了袋子」「复位清掉了」
+func bag() -> Node3D:
+	return _bag if _bag != null and is_instance_valid(_bag) else null
 
 
 ## 本轮形似药（M18）。数量等于「配了形似药的药品数」，不是固定 3 ——

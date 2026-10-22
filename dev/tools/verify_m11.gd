@@ -395,7 +395,9 @@ func _check_feedback() -> void:
 	# 第三轮「放入扫描区」不再是独立一步：按扫描台 = 扫描出库并打包，
 	# 归位动画与落位环都由 `checkout_started` 触发。
 	await _press_node("ScannerHit")
-	_expect(_step() == 7, "F · 扫描出库 → 8 交付", _step_name())
+	# M27：三段动画演完才迁移
+	await _wait_step(7, 4000)
+	_expect(_step() == 7, "F · 扫描出库（三段动画后）→ 8 交付", _step_name())
 	var scan_area := _anchor("ScanArea")
 	var placed_ring := false
 	for i in 240:
@@ -436,6 +438,8 @@ func _to_pick() -> void:
 	_stage.set("slide_in_time", 0.05)
 	_stage.set("slide_out_time", 0.05)
 	_station.set("place_time", 0.12)
+	_station.set("scan_time", 0.05)
+	_station.set("pack_time", 0.06)
 	_station.set("deliver_time", 0.12)
 	_director.set("loop_delay", 0.10)
 	await _press_node("CallPanelHit")

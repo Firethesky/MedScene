@@ -95,6 +95,8 @@ func _run() -> void:
 
 	# 动画压到最短：headless 下 delta 走得比真实时间慢
 	_station.set("place_time", 0.05)
+	_station.set("scan_time", 0.05)
+	_station.set("pack_time", 0.06)
 	_station.set("deliver_time", 0.05)
 	_station.set("flash_time", 0.05)
 	_stage.set("slide_in_time", 0.03)
@@ -237,22 +239,33 @@ func _check_round() -> void:
 
 	# 6 扫描出库并打包（第三轮：这是取药步的出口，不再是独立一步）
 	await _press_node("ScannerHit")
-	_expect(_step() == STEP_DELIVER, "F · 扫描出库 → 8 交付", _step_name())
+	# M27：扫描出库是三段动画（飞行 / 扫描 / 打包），步骤条要等演完才动。
+	# 直接断言「按下即交付」会红 —— 那不是回归，是判据变了
+	await _wait_step(STEP_DELIVER, 4000)
+	_expect(_step() == STEP_DELIVER, "F · 扫描出库（三段动画后）→ 8 交付", _step_name())
 	_expect(not bool(_cl.get("visible")), "进入交付后清单收起")
 	await _wait_seconds(0.15)
 	var near := 0
-	var xs: Array[float] = []
 	for b in _station.call("drug_boxes"):
 		if not is_instance_valid(b):
 			continue
 		var p: Vector3 = (b as Node3D).global_position
-		xs.append(p.x)
 		if p.distance_to(_anchor("ScanArea")) < 0.35:
 			near += 1
 	_expect(near == 3, "3 盒归位到扫描区", "%d / 3" % near)
-	xs.sort()
-	_expect(xs.size() == 3 and (xs[1] - xs[0]) > 0.06 and (xs[2] - xs[1]) > 0.06,
-		"3 盒横向排开（不是叠在一点）", str(xs))
+	# M27 起三盒是**装进纸袋**的，所以「横向排开」只在飞行段成立 ——
+	# 打包完成后它们本来就该叠在袋里（袋宽 0.24 < 三盒并排的 0.54）。
+	# 判据改成「袋子在扫描区、三盒都在袋子里（不可见）」
+	var bag: Node3D = _station.call("bag") as Node3D
+	_expect(bag != null, "打包产生了纸袋")
+	if bag != null:
+		_expect(bag.global_position.distance_to(_anchor("ScanArea")) < 0.35,
+			"纸袋在扫描区", "%.2f m" % bag.global_position.distance_to(_anchor("ScanArea")))
+	var hidden := 0
+	for b in _station.call("drug_boxes"):
+		if is_instance_valid(b) and not bool((b as Node3D).visible):
+			hidden += 1
+	_expect(hidden == 3, "三盒已进袋（不可见）", "%d / 3" % hidden)
 
 	_expect(_screen_status().contains("已出库"), "屏幕切到「已出库」", _screen_status())
 

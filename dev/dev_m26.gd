@@ -91,7 +91,10 @@ func _to_deliver() -> void:
 	_director.call("request", &"paper_down")
 	await _wait(0.7)
 	_director.call("request", &"checkout")
-	await _wait(0.3)
+	# M27：扫描打包三段动画
+	var t0 := Time.get_ticks_msec()
+	while int(_director.get("current_step")) != 7 and Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
 
 
 ## 取药步会自动展开 Tab 清单面板（调试版才有）。截图里它挡住右侧半张台面，

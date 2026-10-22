@@ -59,12 +59,12 @@ func _auto_round() -> void:
 	await _press_paper()   # 取清单
 	await _press_paper()   # 举起清单（不推进）
 	await _press_paper()   # 放下清单 → 取药
-	await _act("ScannerHit")
 	for b in _station.call("drug_boxes"):
 		if is_instance_valid(b):
 			await _aim_and_press((b as Node3D).global_position)
-	await _act("ScanAreaHit")
 	await _act("ScannerHit")
+	# M27：扫描出库要演三段动画，等它落到交付再按交付区
+	await _wait_step(7)
 	await _act("DeliveryHit")
 	_busy = false
 
