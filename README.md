@@ -9,7 +9,7 @@
 | 平台 | Windows x64 |
 | 需求文档 | `REQUIREMENTS.md` v1.0 |
 | 技术方案 | `DESIGN.md` v1.1（四层十二模块） |
-| 当前阶段 | M1–M21 已交付；**第三轮 M22–M33 进行中（M22–M32 完成，余 M33）**，方案见 `DESIGN_V3.md` |
+| 当前阶段 | **第三轮 M22–M33 全部完成**（M33 集成验收与交付，2026-10-22）；方案见 `DESIGN_V3.md`，验收见 `docs/ACCEPTANCE.md` |
 
 ---
 
@@ -658,16 +658,18 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 ---
 
-## 交付状态
+## 交付状态（第二轮，历史）
+
+> 第三轮的验收口径见下一节；本节引用已改指 `docs/ACCEPTANCE_V2.md`（十条矩阵原件）。
 
 第二轮 9 个模块全部完成，需求 §11 十条全部成立。
 
 | 项 | 结论 |
 |---|---|
-| 交付物 | `build/windows/MedScene.exe`（109 MB 单文件，无需安装、无需 Godot） |
+| 交付物 | `build/windows/MedScene.exe`（单文件，无需安装、无需 Godot） |
 | 讲稿 | `docs/DEMO_SCRIPT_V2.md`（9 环节 7:20，含跳过告知分支） |
-| 验收证据 | 21 个脚本 1057 项断言，见 `docs/ACCEPTANCE.md` §3 |
-| 已知局限 | 7 条，逐条给了「被追问时怎么答」，见 `docs/ACCEPTANCE.md` §6 |
+| 验收证据 | 21 个脚本 1057 项断言，见 `docs/ACCEPTANCE_V2.md` §3 |
+| 已知局限 | 7 条，逐条给了「被追问时怎么答」，见 `docs/ACCEPTANCE_V2.md` §6 |
 
 **上线前仍需人工确认的三件事**（headless 验不了）：
 
@@ -678,7 +680,7 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 
 ---
 
-## 第三轮（M22–M33，进行中）
+## 第三轮（M22–M33，已完成）
 
 第三轮把「核对」从一句话变成真的流程：10 步改 8 步、身份不符可拦截、纸质清单、六格药柜、
 形似药可取、复盘三色。方案 `DESIGN_V3.md` v1.0（含 §7 模块划分复核）。
@@ -696,7 +698,27 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
 | M30 | 7 个 gltf 角色接入（偏移/朝向补偿表 + 站立循环 + 身高胶囊） | 83 | ✅ 完成 | `docs/PATIENT.md` §2 |
 | M31 | 音效扩展（13 条：脚步 / 纸 / 按键 / 药盒 / 纸袋） | 43 | ✅ 完成 | `docs/AUDIO.md` §2 |
 | M32 | 复盘三色化（6 项逐条求值 + 拦截轮降级 + 无灰条目） | 36 | ✅ 完成 | `docs/REVIEW.md` §3 |
-| M33 | 集成验收与交付 | — | 未开工 | — |
+| M33 | 集成验收与交付（六轮彩排 + 十五条矩阵 + 性能复测 + 讲稿） | 126 | ✅ 完成 | `docs/ACCEPTANCE.md` |
+
+**M33 改变了四件事**：
+
+1. **新增 `dev/tools/verify_m33.gd`（126 项）**：六轮连续彩排，覆盖正常 ×2、拦截、取错药、
+   缺药、收尾。每轮逐项比对复盘三色向量（不是只数红黄绿），并验跨轮结构一致与
+   **输入锁累计归零**。`verify_m21` 保留为 V2 十条口径（旋转、标识、时长预算），
+   两者并存，全量回归 103 s。
+2. **修了一处「两个真相」**：`Director.debug_set_name_mismatch()` 原来只改
+   `RoundIdentity.name_match`，不改 `RoundRecord.name_match` —— 强制「相符」的轮次
+   守卫放行、复盘却仍报红。M26 只断言了守卫，所以潜伏了 10 个模块才被六轮彩排撞出来。
+   现在两个读者一起写。
+3. **`dev_m12.gd --bench` 的两个采样状态按 V3 换了**：原来的「取药步 · 清单展开」
+   是 V2 的 Tab 面板（M24 起 dev-only），现在测「核对 · 清单举起」；
+   「扫描区」原来靠 `jump_to(6)` 摆三盒，而 V3 的 6 号步是并发格（告知），
+   继续用旧编号会测到一帧空桌面。另外每次准备后打一行「步 / 纸 / 药盒」，
+   摆错画面时数字再好看也是白测。
+4. **文档**：`docs/ACCEPTANCE.md` 重写为十五条（V2 十条移入 `ACCEPTANCE_V2.md`）；
+   新增 `docs/DEMO_SCRIPT_V3.md`（8 步、三次按 F、四条分支话术）；
+   `docs/PERF.md` 补 §4.3 第三轮复测（200–237 fps）。
+
 
 **M29 改变了三件事，后续模块必须知道**：
 
@@ -794,3 +816,26 @@ GODOT="E:/Code/GoDot/Engine/Godot_v4.7.2-stable_win64_console.exe"
    打包产出纸袋（`Station.bag()`），交付时递出去的是纸袋。
 3. **只搬「已取」的盒子**：只取两盒也能扫描交付（系统不数数），
    柜上没拿的那盒留在柜上 —— 它是复盘红条「缺药」的唯一依据。
+
+---
+
+## 第三轮交付状态
+
+第三轮 12 个模块全部完成，需求 `REQUIREMENTS_V3.md` §11 十五条全部成立。
+
+| 项 | 结论 |
+|---|---|
+| 交付物 | `build/windows/MedScene.exe`（105.6 MiB 单文件，无需安装、无需 Godot） |
+| 讲稿 | `docs/DEMO_SCRIPT_V3.md`（8 步、三次按 F、四条分支话术） |
+| 验收证据 | **33 个脚本 1684 项断言**，六轮彩排见 `docs/ACCEPTANCE.md` §2 |
+| 性能 | 1080p 全开 **200–237 fps**（判据 ≥ 120），见 `docs/PERF.md` §4.3 |
+| 已知局限 | 9 条，逐条给了「被追问时怎么答」，见 `docs/ACCEPTANCE.md` §6 |
+
+**上线前仍需人工确认的四件事**（headless 验不了）：
+
+1. 音效在真实音箱上的响度与音色（重点是 `intercept` 高频三连会不会扎耳）；
+2. 复盘页六行能不能「扫一眼读完」（1080p 投影，讲解上限 90 s）；
+3. 3D 药名在投影上的可读性（18 px 是 1080p 计算值，投影亮度会影响）；
+4. 步骤条第 7、8 格「同时亮」的视觉区分度（数据对 ≠ 看得出来）。
+
+**全量回归**：`python dev/tools/verify_all.py` —— 33 脚本、6 并发、**103 s**、逐脚本 120 s 超时。

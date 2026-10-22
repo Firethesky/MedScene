@@ -25,12 +25,18 @@ const WARMUP := 1.0
 const SAMPLE := 5.0
 
 ## 四个状态对应演示里最重的四个画面，而不是「随便看几个角度」：
-## 待机窗口 = 患者 + 远景虚化；药柜 = 柜体密集几何；取药 = 清单 + 3 盒 + 患者；
-## 扫描区 = 台面道具 + 药盒 + 提示条。四个加起来覆盖了全部内容形态。
+## 待机窗口 = 患者 + 远景虚化；药柜 = 柜体密集几何；
+## **核对步 = 清单举起的全屏视口**（V3 新增，320×440 SubViewport 占满画面）；
+## 扫描区 = 台面道具 + 药盒 + 纸袋。四个加起来覆盖了全部内容形态。
+##
+## 第三轮改了两项：原来的「取药步 · 清单展开」是 V2 的 Tab 面板（已转 dev-only），
+## 现在最重的是**纸被举到眼前**那一帧；「扫描区」原来靠 `jump_to(6)` 直接把三盒摆好，
+## 而 V3 的 6 号步是并发格（告知），扫描归位改由 `checkout_started` 触发 ——
+## 继续用旧编号会测到一帧空桌面。
 const STATES: Array[Dictionary] = [
 	{"name": "待机 · 窗口（含患者）", "setup": "idle_window", "yaw": 0.0, "pitch": -4.0},
-	{"name": "转身 · 药柜", "setup": "cabinet", "yaw": 180.0, "pitch": -4.0},
-	{"name": "取药步 · 清单展开", "setup": "pick", "yaw": 180.0, "pitch": -4.0},
+	{"name": "转身 · 药柜（九盒）", "setup": "cabinet", "yaw": 180.0, "pitch": -4.0},
+	{"name": "核对 · 清单举起", "setup": "verify", "yaw": 0.0, "pitch": -2.0},
 	{"name": "扫描区 · 三盒归位", "setup": "scan", "yaw": -40.0, "pitch": -22.0},
 ]
 
@@ -125,16 +131,41 @@ func _prepare_state(i: int) -> void:
 				await get_tree().process_frame
 		"cabinet":
 			pass
-		"pick":
+		"verify":
+			# 纸的出现与移动都由 `step_changed` 驱动：
+			# ARRIVE 让它落到窗台，VERIFY_ID 让它飞到桌面。少跳一步就取不到纸
+			Director.jump_to(2, "bench")
+			await get_tree().create_timer(0.7).timeout
 			Director.jump_to(4, "bench")
-			await _frames_wait(6)
+			await get_tree().create_timer(0.7).timeout
+			var paper: Node = _station.get_node_or_null("RxPaper")
+			if paper != null:
+				paper.call("lift")
+			# 举起是一段 0.35 s 的飞行动画，等它停稳再采样
+			await get_tree().create_timer(0.7).timeout
 		"scan":
-			Director.jump_to(6, "bench")
-			# 等三盒从药柜飞到扫描区
-			await get_tree().create_timer(1.2).timeout
+			Director.jump_to(5, "bench")
+			await _frames_wait(4)
+			# V3 的扫描归位由 `checkout_started` 触发，而且只搬「已取」的盒子 ——
+			# 不先取三盒，扫描区就是一张空桌面
+			for b in _station.call("drug_boxes"):
+				b.call("execute")
+				await get_tree().process_frame
+			await get_tree().create_timer(0.5).timeout
+			Director.request(&"checkout")
+			# place 0.40 + scan 0.50：取到「三盒在扫描区排开」那一帧
+			await get_tree().create_timer(1.05).timeout
 
 	_rig.call("set_view_deg", float(st["yaw"]), float(st["pitch"]))
 	await _frames_wait(6)
+
+	# 打一行「实际摆到了哪个状态」：采样数字再好看，摆错画面也是白测。
+	# 第三轮改状态时就是靠这行发现「jump_to(6) 在 V3 里是并发格」
+	var paper: Node = _station.get_node_or_null("RxPaper")
+	print("[BENCH] 准备 %s：步=%s 纸=%s 药盒=%d" % [
+		st["name"], Director.step_name(),
+		String(paper.call("state_name")) if paper != null else "?",
+		(_station.call("drug_boxes") as Array).size()])
 
 
 func _sample_once(label: String) -> void:

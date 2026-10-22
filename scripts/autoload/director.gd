@@ -547,6 +547,11 @@ func _pick_name_other(exclude: String) -> String:
 
 ## **仅验收与 dev 场景**：强制本轮姓名是否不符。
 ## 业务代码不得调用 —— 正式流程里这个值由 `roll_identity()` 掷出来。
+##
+## ⚠️ 必须同时写 `_record.name_match`。这两处是同一个事实的两个读者：
+## `is_name_mismatch()`（守卫与喇叭提示）读身份对象，复盘第 1 项读轮次记录。
+## 只改前者会让「强制相符」的轮次在复盘里仍报红 —— M33 的六轮彩排就是这么发现的
+## （M26 只断言了守卫，没断言复盘，所以一直没暴露）。
 func debug_set_name_mismatch(v: bool) -> void:
 	if identity == null:
 		roll_identity()
@@ -555,6 +560,7 @@ func debug_set_name_mismatch(v: bool) -> void:
 	else:
 		identity.paper_name = identity.name
 		identity.name_match = true
+	_record.name_match = identity.name_match
 
 
 func step_name(step: int = -1) -> String:
